@@ -152,6 +152,14 @@ if python3 "$root/tools/check-names.py" "$here/languages" > "$work/names.log" 2>
 else
 	report FAIL "names are written as they are, in every table" "$(grep -m1 -v "bent or missing" "$work/names.log" | cut -c1-120)"
 fi
+# Every machine includes its socket name and narrows CPU, BIOS, FPU, video,
+# sound, mouse, and hard disk controller options strictly to compatible hardware.
+if python3 "$here/tests/check-machine-options.py" "$native/list-machines" "$here/waterbox.config" \
+   "$chimera_root/build/dll/libchimera.so" > "$work/machine-options.log" 2>&1; then
+	report PASS "each machine offers only compatible hardware" "$(tail -1 "$work/machine-options.log")"
+else
+	report FAIL "each machine offers only compatible hardware" "$(head -1 "$work/machine-options.log")"
+fi
 
 rn="$native/run-native"
 rw="$native/run-wbx"

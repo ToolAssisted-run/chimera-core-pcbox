@@ -20,6 +20,7 @@
 #include <86box/video.h>
 #include <86box/sound.h>
 #include <86box/mouse.h>
+#include <86box/hdc.h>
 #include <86box/gameport.h>
 #include <86box/fdd.h>
 #include "cpu.h"
@@ -62,8 +63,83 @@ static void list_devices(int m, const char *key, const device_t *(*get)(int), co
 	printf("]");
 }
 
-static const device_t *vid_dev(int c) { return video_card_getdevice(c); }
-static const char *vid_name(int c) { return video_get_internal_name(c); }
+static const char *machine_type_name(int type)
+{
+	for (int i = 0; i < MACHINE_TYPE_MAX; i++)
+		if (machine_types[i].id == type && machine_types[i].name)
+			return machine_types[i].name;
+	return "";
+}
+
+static int device_has_option(const device_t *d, const char *opt)
+{
+	for (const device_config_t *c = d ? d->config : NULL; c && c->type != CONFIG_END; c++)
+		if (c->name && !strcmp(c->name, opt))
+			return 1;
+	return 0;
+}
+
+static int device_has_memory_mb(const device_t *d)
+{
+	for (const device_config_t *c = d ? d->config : NULL; c && c->type != CONFIG_END; c++) {
+		if (!c->name || strcmp(c->name, "memory"))
+			continue;
+		for (int i = 0; c->selection[i].description[0]; i++)
+			if (strstr(c->selection[i].description, "MB"))
+				return 1;
+	}
+	return 0;
+}
+
+static void list_video(int m)
+{
+	int first = 1;
+	printf(", \"video\": [");
+	for (int c = 0; c < 4096; c++) {
+		const device_t *d = video_card_getdevice(c);
+		const char *n = video_get_internal_name(c);
+		if (!d && c > 1)
+			break;
+		if (!d && !n[0])
+			continue;
+		if (d && !device_is_valid(d, m))
+			continue;
+		printf("%s{\"id\": ", first ? "" : ", ");
+		str(n);
+		printf(", \"name\": ");
+		str(d ? d->name : n);
+		printf(", \"hasMemory\": %s}", device_has_memory_mb(d) ? "true" : "false");
+		first = 0;
+	}
+	printf("]");
+}
+
+static void list_hdc(int m)
+{
+	const int has_internal = (machines[m].flags & MACHINE_IDE_PRI) != 0;
+	int first = 1;
+	printf(", \"hdc\": [");
+	for (int c = 0; c < 4096; c++) {
+		const device_t *d = hdc_get_device(c);
+		const char *n = hdc_get_internal_name(c);
+		if (!d && c > 1)
+			break;
+		if (!n[0])
+			continue;
+		if (!strcmp(n, "internal") && !has_internal)
+			continue;
+		if (d && !device_is_valid(d, m))
+			continue;
+		printf("%s{\"id\": ", first ? "" : ", ");
+		str(n);
+		printf(", \"name\": ");
+		str(d ? d->name : n);
+		printf("}");
+		first = 0;
+	}
+	printf("]");
+}
+
 static const device_t *snd_dev(int c) { return sound_card_getdevice(c); }
 static const char *snd_name(int c) { return sound_card_get_internal_name(c); }
 static const device_t *mouse_dev(int c) { return mouse_get_device(c); }
@@ -83,6 +159,11 @@ int main(int argc, char **argv)
 		str(mc->internal_name);
 		printf(", \"name\": ");
 		str(mc->name);
+		printf(", \"machineType\": ");
+		str(machine_type_name(mc->type));
+		printf(", \"is386Plus\": %s", (mc->type >= MACHINE_TYPE_386SX && mc->type < MACHINE_TYPE_MISC) ? "true" : "false");
+		printf(", \"hasBasic\": %s", device_has_option(mc->device, "enable_basic") ? "true" : "false");
+		printf(", \"hasInternalIde\": %s", (mc->flags & MACHINE_IDE_PRI) ? "true" : "false");
 		printf(", \"ram\": {\"min\": %u, \"max\": %u, \"step\": %d}", mc->ram.min, mc->ram.max, mc->ram.step);
 		printf(", \"internalVideo\": %s", (mc->flags & MACHINE_VIDEO) ? "true" : "false");
 		printf(", \"videoOnly\": %s", (mc->flags & MACHINE_VIDEO_ONLY) ? "true" : "false");
@@ -155,9 +236,10 @@ int main(int argc, char **argv)
 		else
 			printf("null");
 
-		list_devices(m, "video", vid_dev, vid_name);
+		list_video(m);
 		list_devices(m, "sound", snd_dev, snd_name);
 		list_devices(m, "mouse", mouse_dev, mouse_name);
+		list_hdc(m);
 		printf(", \"joystick\": [");
 		/* the table ends with no joystick: no name (index 0 is "none") */
 		for (int j = 0; joystick_get_name(j); j++) {

@@ -283,6 +283,32 @@ def labelled(item):
     return '%s - %s' % (item['id'], item['name'])
 
 
+def socket_name(machine_type):
+    """Strip the leading '[YYYY] ' year and trailing '(...)' qualifier from
+    PCBox's machine_types[] name, leaving the socket / CPU class name
+    ('8088', '80286', 'Socket 3', 'Socket 7', 'Slot 1', 'Socket 423',
+    'Socket 478')."""
+    s = re.sub(r'^\[\d{4}\]\s*', '', machine_type or '')
+    s = re.sub(r'\s*\([^)]*\)\s*$', '', s)
+    return s.strip()
+
+
+def machine_label(m):
+    """Human-readable machine label shown in Chimera's Machine picker,
+    always including the socket / CPU class name."""
+    sock = socket_name(m.get('machineType', ''))
+    name = m['name']
+    if not sock:
+        return name
+    match = re.match(r'^\[([^\]]+)\]\s*(.*)$', name)
+    if match:
+        bracket, rest = match.group(1), match.group(2)
+        if sock.lower() in bracket.lower():
+            return name
+        return '[%s / %s] %s' % (sock, bracket, rest)
+    return '[%s] %s' % (sock, name)
+
+
 def main():
     out = subprocess.run([sys.argv[1]] + MACHINES, capture_output=True, text=True, check=True).stdout
     tables = json.loads(out)['machines']
@@ -299,40 +325,72 @@ def main():
 
     setting('machine', 'machine', 'enum', labelled(by_id['xi8088']), options=machine_values)
 
-    # BIOS choices, across the machines; 'auto' is each machine's own default
-    bios_values = ['auto - the machine\'s default BIOS']
+    # BIOS choices, across the machines; 'auto' is each machine's own default.
+    # Only machines with more than one selectable BIOS expose this setting;
+    # each board's settingOverrides narrows it to that board's own BIOSes.
+    bios_auto = 'auto - the machine\'s default BIOS'
+    bios_values = [bios_auto]
+    bios_by_machine = {}
     seen = set()
     for m in tables:
+        mv = labelled(m)
+        m_bios = []
         for b in m['bios']:
             if b['id'].startswith('diag_') or b['id'] in BIOS_LEFT_OUT:
                 continue  # diagnostic ROMs: not a BIOS a program runs on
             v = '%s - %s' % (b['id'], b['name'])
+            if v not in m_bios:
+                m_bios.append(v)
             if v not in seen:
                 seen.add(v)
                 bios_values.append(v)
-    setting('bios', 'bios', 'enum', bios_values[0], options=bios_values)
+        if m_bios:
+            bios_by_machine[mv] = [bios_auto] + m_bios
+    setting('bios', 'bios', 'enum', bios_values[0], options=bios_values,
+            when=[mv for mv in machine_values if mv in bios_by_machine])
 
-    # CPUs, across the machines; 'auto' is the machine's first
-    cpu_values = ['auto - the machine\'s first processor']
+    # CPUs, across the machines; 'auto' is the machine's first. Each board's
+    # settingOverrides narrows this list to the processors that board takes.
+    cpu_auto = 'auto - the machine\'s first processor'
+    cpu_values = [cpu_auto]
+    cpu_by_machine = {}
     seen = set()
     for m in tables:
+        mv = labelled(m)
+        m_cpus = []
         for c in m['cpus']:
             v = '%s/%d - %s %s MHz' % (c['family'], c['rspeed'], c['familyName'], c['name'])
+            if v not in m_cpus:
+                m_cpus.append(v)
             if v not in seen:
                 seen.add(v)
                 cpu_values.append(v)
+        cpu_by_machine[mv] = [cpu_auto] + m_cpus
     setting('cpu', 'cpu', 'enum', cpu_values[0], options=cpu_values)
 
+    # FPUs: put 'none - None' first so it is the clear default on boards where
+    # a coprocessor is optional. Boards whose CPUs all have a built-in FPU
+    # (Pentium / Slot 1 / Socket 423 / Socket 478) omit this setting.
     fpu_values = []
+    fpu_by_machine = {}
     seen = set()
     for m in tables:
+        mv = labelled(m)
+        m_fpus = []
         for c in m['cpus']:
             for f in c['fpus']:
                 v = labelled(f)
+                if v not in m_fpus:
+                    m_fpus.append(v)
                 if v not in seen:
                     seen.add(v)
                     fpu_values.append(v)
-    setting('fpu', 'fpu', 'enum', next(v for v in fpu_values if v.startswith('none ')), options=fpu_values)
+        m_fpus.sort(key=lambda v: (0 if v.startswith('none ') else 1))
+        if len(m_fpus) > 1:
+            fpu_by_machine[mv] = m_fpus
+    fpu_values.sort(key=lambda v: (0 if v.startswith('none ') else 1))
+    setting('fpu', 'fpu', 'enum', fpu_values[0], options=fpu_values,
+            when=[mv for mv in machine_values if mv in fpu_by_machine])
 
     setting('memoryKB', 'memorykb', 'int', 0, min=0, max=min(1048576, max(m['ram']['max'] for m in tables)))
 
@@ -346,10 +404,27 @@ def main():
                     break
         return vals
 
+    def machine_choices(m, key, wanted):
+        by_dev = {d['id']: d for d in m[key]}
+        return [labelled(by_dev[want]) for want in wanted if want in by_dev]
+
     video_values = choices('video', VIDEO)
     setting('video', 'video', 'enum', video_values[0], options=video_values)
+    vmem_cards = []
+    for want in VIDEO:
+        for m in tables:
+            hit = next((d for d in m['video'] if d['id'] == want), None)
+            if hit:
+                if hit.get('hasMemory'):
+                    vmem_cards.append(labelled(hit))
+                break
+    vmem_machines = [
+        labelled(m) for m in tables
+        if any(d['id'] in VIDEO and d.get('hasMemory') for d in m['video'])
+    ]
     vmem_values = ['auto - card default', '16 - 16 MB', '32 - 32 MB', '64 - 64 MB']
-    setting('videoMemoryMB', 'videomemorymb', 'enum', vmem_values[0], options=vmem_values)
+    setting('videoMemoryMB', 'videomemorymb', 'enum', vmem_values[0], options=vmem_values,
+            when=vmem_machines, exposedWhen={'setting': 'video', 'in': vmem_cards})
     setting('renderer', 'renderer', 'enum', 'software', options=['software', 'vulkan-hw'])
     sound_values = choices('sound', SOUND)
     setting('sound', 'sound', 'enum', sound_values[0], options=sound_values)
@@ -366,11 +441,43 @@ def main():
     setting('hardDiskController', 'harddiskcontroller', 'enum', hdc_values[0], options=hdc_values)
     # IBM's cassette BASIC, in ROM on the IBM PC and XT: the PC reads it from
     # files of its own when it is on (86Box's enable_basic)
-    setting('cassetteBasic', 'cassettebasic', 'bool', True)
+    setting('cassetteBasic', 'cassettebasic', 'bool', True,
+            when=[labelled(m) for m in tables if m.get('hasBasic')])
     # the recompiler, for a 386-class processor and up
-    setting('recompiler', 'recompiler', 'bool', False)
+    setting('recompiler', 'recompiler', 'bool', False,
+            when=[labelled(m) for m in tables if m.get('is386Plus')])
     setting('clockStart', 'clockstart', 'datetime', 946684800, min=0, max=7258118400)
     setting('framesPerSecond', 'framespersecond', 'int', 100, min=1, max=1000)
+
+    # Per-machine declarations: Chimera shows each board's socket-annotated
+    # label on Step 1 of New Project and applies its settingOverrides so only
+    # hardware compatible with that board is offered.
+    hdc_label_by_id = dict(HDC)
+    machines_decl = []
+    for m in tables:
+        mv = labelled(m)
+        overrides = {
+            'cpu': {'options': cpu_by_machine[mv], 'default': cpu_auto},
+        }
+        if mv in bios_by_machine:
+            overrides['bios'] = {'options': bios_by_machine[mv], 'default': bios_auto}
+        if mv in fpu_by_machine:
+            overrides['fpu'] = {'options': fpu_by_machine[mv], 'default': fpu_by_machine[mv][0]}
+        m_video = machine_choices(m, 'video', VIDEO)
+        overrides['video'] = {'options': m_video, 'default': m_video[0]}
+        m_sound = machine_choices(m, 'sound', SOUND)
+        overrides['sound'] = {'options': m_sound, 'default': m_sound[0]}
+        m_mouse = machine_choices(m, 'mouse', MICE)
+        overrides['mouse'] = {'options': m_mouse, 'default': m_mouse[0]}
+        m_hdc_ids = {d['id'] for d in m['hdc']}
+        m_hdc = ['%s - %s' % (hid, hdc_label_by_id[hid]) for hid, _ in HDC if hid in m_hdc_ids]
+        overrides['hardDiskController'] = {'options': m_hdc, 'default': m_hdc[0]}
+        machines_decl.append({
+            'id': 'PC',
+            'label': machine_label(m),
+            'when': [mv],
+            'settingOverrides': overrides,
+        })
 
     # The firmware: each file a machine's BIOS choice or a video card reads.
     # One entry per file; its condition is every choice that reads it.
@@ -443,6 +550,8 @@ def main():
         'coreName': 'PCBox',
         'systemId': 'PC',
         'systemNames': {'PC': 'IBM PC compatible'},
+        'machineSetting': 'machine',
+        'machines': machines_decl,
         'author': 'the PCBox and 86Box developers (after PCem by Sarah Walker); chimera port',
         'url': 'https://github.com/ToolAssisted-run/chimera-core-pcbox',
         'runsOn': ['windows-x86_64', 'linux-x86_64', 'macos-x86_64',

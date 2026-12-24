@@ -29,6 +29,13 @@ NVIDIA 3D cards, and PCI sound cards requested in Chimera issue #870:
 - Sound cards: classic ISA sound cards plus `es1371` (Ensoniq AudioPCI)
   and `ct5880` (Creative Sound Blaster PCI 128), neither requiring external
   ROMs.
+- Per-machine declarations (`machineSetting: "machine"`, `machines[]`, and
+  `settingOverrides`): every board is labelled with its CPU socket/class
+  name (`8088`, `80286`, `Socket 3`, `Socket 7`, `Slot 1`, `Socket 423`,
+  `Socket 478`) and narrows CPU, BIOS (omitted on fixed-BIOS boards), FPU
+  (omitted on internal-FPU-only boards), video, sound, mouse, hard disk
+  controller, `cassetteBasic`, `recompiler`, and `videoMemoryMB` strictly
+  to hardware compatible with the selected board (Chimera issue #875).
 - Memory layout: `[64, 4, 16, 64, 2048]` MiB (`mmap` arena 2 GiB, covering
   up to 1 GB guest RAM, 262 MB dynarec code pool, up to 64 MB VRAM, and
   Vulkan mapped staging buffers). Auto `memoryKB=0` defaults to 256 MB on
