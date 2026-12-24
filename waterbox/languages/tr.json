@@ -48,6 +48,8 @@
 		"setting.mouse.about": "Makineye takılı fare. Seri fare ilk seri bağlantı noktasını (COM1) kullanır. PS/2 fare, PS/2 bağlantı noktası olan bir makine gerektirir. Makinenin bir parçasıdır, bu yüzden bir film aynı değere ihtiyaç duyar.",
 		"setting.recompiler": "Yeniden derleyici",
 		"setting.recompiler.about": "386 sınıfı ve sonrası bir işlemciyi PCBox yorumlayıcısı yerine yeniden derleyicisiyle çalıştırır: 486 ya da Pentium üzerinde çok daha hızlıdır. İkisi aynı makineyi vermez, bu yüzden filmin bir parçasıdır. 8088 ya da 286 için hiçbir şey yapmaz.",
+		"setting.renderer": "Oluşturucu",
+		"setting.renderer.about": "NVIDIA RIVA TNT, GeForce 256 ve GeForce2 kartlarında 3D sahnelerin nasıl çizileceği. 'software' CPU üzerinde çalışır ve deterministiktir. 'vulkan-hw' daha hızlı 3D için ana bilgisayar GPU üzerinde Vulkan hesaplama kullanır ve deterministik değildir.",
 		"setting.sound": "Ses kartı",
 		"setting.sound.about": "Her makinede bulunan PC hoparlörünün yanında ses kartı. Makinenin bir parçasıdır, bu yüzden bir film aynı değere ihtiyaç duyar.",
 		"setting.video": "Ekran kartı",

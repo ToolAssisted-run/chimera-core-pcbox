@@ -48,6 +48,8 @@
 		"setting.mouse.about": "O mouse ligado à máquina. Um mouse serial ocupa a primeira porta serial (COM1). Um mouse PS/2 precisa de uma máquina com porta PS/2. Faz parte da máquina, então um filme precisa do mesmo valor.",
 		"setting.recompiler": "Recompilador",
 		"setting.recompiler.about": "Executa um processador da classe 386 ou posterior pelo recompilador do PCBox em vez do seu interpretador: muito mais rápido num 486 ou num Pentium. Os dois não dão a mesma máquina, então faz parte do filme. Não faz nada num 8088 ou num 286.",
+		"setting.renderer": "Renderizador",
+		"setting.renderer.about": "Como cenas 3D são desenhadas nas placas NVIDIA RIVA TNT, GeForce 256 e GeForce2. 'software' roda na CPU e é determinístico. 'vulkan-hw' usa computação Vulkan na GPU hospedeira para 3D mais rápido e não é determinístico.",
 		"setting.sound": "Placa de som",
 		"setting.sound.about": "A placa de som, além do alto-falante do PC que toda máquina tem. Faz parte da máquina, então um filme precisa do mesmo valor.",
 		"setting.video": "Placa de vídeo",

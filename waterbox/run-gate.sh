@@ -613,6 +613,112 @@ else
 	fi
 fi
 
+# ------------------------------- 6d. Vulkan compute (RIVA TNT & GeForce Celsius)
+# PCBox's NV4 (RIVA TNT / TNT2) and NV10 (GeForce 256 / GeForce2 Celsius)
+# Vulkan compute rasterizers through miniBox's Vulkan bridge (patch 0012):
+# real SPIR-V compute shaders (nv4_gpu_spv), non-coherent mapped memory
+# flush/invalidate, and same-process + cross-process savestate reload.
+# Skips only if this machine has no Vulkan driver.
+vkd="$work/vk"; mkdir -p "$vkd"
+"$rw" "$wbx" "$cfg" --gpu 1 --vk-selftest tnt-gpu > "$vkd/tnt-gpu.txt" 2> "$vkd/tnt-gpu.err"
+vk_rc=$?
+if [ "$vk_rc" -eq 2 ] && grep -q "Vulkan init failed" "$vkd/tnt-gpu.err"; then
+	report SKIP "Vulkan compute: TNT and GeForce match CPU" "no Vulkan driver on this host ($(tail -1 "$vkd/tnt-gpu.err"))"
+	report SKIP "Vulkan compute: flush/invalidate negative controls" "no Vulkan driver on this host"
+else
+	"$rw" "$wbx" "$cfg" --gpu 0 --vk-selftest tnt-cpu > "$vkd/tnt-cpu.txt" 2> "$vkd/tnt-cpu.err"
+	"$rw" "$wbx" "$cfg" --gpu 1 --vk-selftest tnt-gpu-reload > "$vkd/tnt-reload.txt" 2> "$vkd/tnt-reload.err"
+	"$rw" "$wbx" "$cfg" --gpu 1 --vk-selftest "tnt-gpu-save:$vkd/tnt.state" > "$vkd/tnt-save.txt" 2> "$vkd/tnt-save.err"
+	"$rw" "$wbx" "$cfg" --gpu 1 --vk-selftest "tnt-gpu-load:$vkd/tnt.state" > "$vkd/tnt-load.txt" 2> "$vkd/tnt-load.err"
+	"$rw" "$wbx" "$cfg" --gpu 0 --vk-selftest celsius-cpu > "$vkd/cel-cpu.txt" 2> "$vkd/cel-cpu.err"
+	"$rw" "$wbx" "$cfg" --gpu 1 --vk-selftest celsius-gpu > "$vkd/cel-gpu.txt" 2> "$vkd/cel-gpu.err"
+	"$rw" "$wbx" "$cfg" --gpu 1 --vk-selftest celsius-gpu-reload > "$vkd/cel-reload.txt" 2> "$vkd/cel-reload.err"
+	"$rw" "$wbx" "$cfg" --gpu 1 --vk-selftest "celsius-gpu-save:$vkd/cel.state" > "$vkd/cel-save.txt" 2> "$vkd/cel-save.err"
+	"$rw" "$wbx" "$cfg" --gpu 1 --vk-selftest "celsius-gpu-load:$vkd/cel.state" > "$vkd/cel-load.txt" 2> "$vkd/cel-load.err"
+	vk_ok=$(python3 - "$vkd" <<'PY'
+import re, sys
+d = sys.argv[1]
+def parse(name):
+    txt = open(f"{d}/{name}.txt").read().strip()
+    m = re.search(r"step0=(\S+) step1=(\S+) step2=(\S+) refused=(\d+) lastOp=(-?\d+) gpu=(.*)", txt)
+    if not m:
+        return None
+    steps = [s.split(":") for s in m.groups()[:3]]
+    return steps, int(m.group(4)), m.group(6)
+errs = []
+gpu_name = ""
+for pfx in ("tnt", "cel"):
+    cpu = parse(f"{pfx}-cpu")
+    gpu = parse(f"{pfx}-gpu")
+    rel = parse(f"{pfx}-reload")
+    sav = parse(f"{pfx}-save")
+    lod = parse(f"{pfx}-load")
+    if not all((cpu, gpu, rel, sav, lod)):
+        errs.append(f"{pfx}: missing output")
+        continue
+    gpu_name = gpu[2]
+    for tag, r in (("gpu", gpu), ("reload", rel), ("save", sav), ("load", lod)):
+        if r[1] != 0:
+            errs.append(f"{pfx}-{tag}: refused={r[1]}")
+    # Every step's color hash, depth hash and lit pixel count must match CPU bit-for-bit,
+    # with step 0 lit > 1000, GPU batches == step+1, fallbacks == 0.
+    for si in range(3):
+        if int(cpu[0][si][2]) < 1000:
+            errs.append(f"{pfx}-cpu step{si}: only {cpu[0][si][2]} lit px")
+        for tag, r in (("gpu", gpu), ("reload", rel), ("save", sav)):
+            if r[0][si][:3] != cpu[0][si][:3]:
+                errs.append(f"{pfx}-{tag} step{si}: pixel mismatch")
+            if int(r[0][si][3]) != si + 1 or int(r[0][si][4]) != 0:
+                errs.append(f"{pfx}-{tag} step{si}: batches={r[0][si][3]} fb={r[0][si][4]}")
+        if si >= 1:
+            if lod[0][si][:3] != cpu[0][si][:3]:
+                errs.append(f"{pfx}-load step{si}: cross-process pixel mismatch")
+            if int(lod[0][si][3]) != si + 1 or int(lod[0][si][4]) != 0:
+                errs.append(f"{pfx}-load step{si}: batches={lod[0][si][3]} fb={lod[0][si][4]}")
+print("ok " + gpu_name if not errs else "bad " + "; ".join(errs))
+PY
+)
+	if [ "${vk_ok%% *}" = ok ]; then
+		report PASS "Vulkan compute: TNT and GeForce match CPU" "NV4 TNT and NV10 Celsius 3D batches match CPU bit-for-bit, plus same-process and cross-process state reload, 0 refused (${vk_ok#ok })"
+	else
+		report FAIL "Vulkan compute: TNT and GeForce match CPU" "${vk_ok#bad } (build/gate/vk)"
+	fi
+	# Negative controls: without the bridge GPU init fails; skipping flush or
+	# invalidate diverges from CPU (proving non-coherent bridge sync is load-bearing).
+	"$rw" "$wbx" "$cfg" --gpu 0 --vk-selftest tnt-gpu > "$vkd/neg-nobridge.txt" 2>&1
+	nb_rc=$?
+	"$rw" "$wbx" "$cfg" --gpu 1 --vk-break-sync 1 --vk-selftest tnt-gpu > "$vkd/neg-flush.txt" 2>&1
+	"$rw" "$wbx" "$cfg" --gpu 1 --vk-break-sync 2 --vk-selftest tnt-gpu > "$vkd/neg-inv.txt" 2>&1
+	cpu_s2=$(sed -n 's/.*step2=\([^ ]*\).*/\1/p' "$vkd/tnt-cpu.txt" | cut -d: -f1-2)
+	fl_s2=$(sed -n 's/.*step2=\([^ ]*\).*/\1/p' "$vkd/neg-flush.txt" | cut -d: -f1-2)
+	iv_s2=$(sed -n 's/.*step2=\([^ ]*\).*/\1/p' "$vkd/neg-inv.txt" | cut -d: -f1-2)
+	if [ "$nb_rc" -ne 0 ] && [ -n "$cpu_s2" ] && [ -n "$fl_s2" ] && [ "$fl_s2" != "$cpu_s2" ] && [ -n "$iv_s2" ] && [ "$iv_s2" != "$cpu_s2" ]; then
+		report PASS "Vulkan compute: flush/invalidate negative controls" "no bridge refused; broken flush and broken invalidate both diverge from CPU"
+	else
+		report FAIL "Vulkan compute: flush/invalidate negative controls" "nb_rc=$nb_rc cpu=$cpu_s2 flush=$fl_s2 inv=$iv_s2"
+	fi
+	# Engine Vulkan bridge handoff through chimera-run --gpu and CHIMERA_NO_GPU=1 refusal.
+	crun="$chimera_root/build/dll/chimera-run"
+	if [ -x "$crun" ]; then
+		vkp="$vkd/project"; mkdir -p "$vkp"; cp "$work/probe/probe.img" "$vkp/"
+		python3 "$here/tests/make-movie.py" "$pkg" 50 > "$vkp/movie.txt"
+		fwb=machines_xi8088_bios-xi8088-128k.bin; fwf=video_mda_mda.rom
+		if "$crun" --new-project "$vkp/vk.chimeraProject" "$pkg" --file "floppy_a=$vkp/probe.img" --movie "$vkp/movie.txt" \
+			--settings '{"machine": "xi8088 - [8088] Xi8088", "video": "cga - IBM CGA", "renderer": "vulkan-hw", "memoryKB": 640}' \
+			--firmware "$fwb=$roms/$fwb" --firmware "$fwf=$roms/$fwf" > "$vkp/make.log" 2>&1 \
+		   && "$crun" --gpu --project "$vkp/vk.chimeraProject" "$pkg" --firmware "$fwb=$roms/$fwb" --firmware "$fwf=$roms/$fwf" \
+			--frames 50 > "$vkp/gpu.log" 2>&1 \
+		   && CHIMERA_NO_GPU=1 "$crun" --gpu --project "$vkp/vk.chimeraProject" "$pkg" --firmware "$fwb=$roms/$fwb" --firmware "$fwf=$roms/$fwf" \
+			--frames 50 > "$vkp/nogpu.log" 2>&1 \
+		   && grep -q "chimera vk: the bridge was handed over" "$vkp/gpu.log" \
+		   && grep -q "CHIMERA_NO_GPU" "$vkp/nogpu.log"; then
+			report PASS "Vulkan bridge: chimera-run --gpu handoff" "SetVulkanBridge handed over with --gpu; refused cleanly under CHIMERA_NO_GPU=1"
+		else
+			report FAIL "Vulkan bridge: chimera-run --gpu handoff" "see build/gate/vk/project"
+		fi
+	fi
+fi
+
 # ------------------------------------------- 8. IBM's machines, with IBM's ROMs
 # The ROM set of 86Box, version 6.0, which the
 # owner supplies for local tests and which is never on a public runner:

@@ -350,6 +350,7 @@ def main():
     setting('video', 'video', 'enum', video_values[0], options=video_values)
     vmem_values = ['auto - card default', '16 - 16 MB', '32 - 32 MB', '64 - 64 MB']
     setting('videoMemoryMB', 'videomemorymb', 'enum', vmem_values[0], options=vmem_values)
+    setting('renderer', 'renderer', 'enum', 'software', options=['software', 'vulkan-hw'])
     sound_values = choices('sound', SOUND)
     setting('sound', 'sound', 'enum', sound_values[0], options=sound_values)
     drives = {d['id']: d for d in tables[0]['floppyDrives']}
@@ -455,13 +456,15 @@ def main():
                                  'mmap and malloc, which musl sends to the mmap arena; an XT or AT is a few MB of '
                                  'state. The arena is a reservation, committed as it is touched.',
         'video': {
-            '_comment': 'The capacity: 86Box draws into a 2048x2048 bitmap. The live size comes from '
+            '_comment': 'The capacity: PCBox draws into a 2048x2048 bitmap. The live size comes from '
                         'GetVideoWidth/Height every frame: 640x200 for CGA text, 720x350 for MDA, 640x480 for VGA.',
             'width': 2048, 'height': 2048, 'virtualWidth': 640, 'virtualHeight': 480,
             'vsyncNumerator': 100, 'vsyncDenominator': 1,
             '_vsync_note': 'A frame is a slice of machine time, not a scanout: 10 ms at 100 frames a second, '
                            'the PCem core\'s cadence. The framesPerSecond setting changes it.',
             'getBgra': 'GetVideoBgra',
+            'gpuStatesSurviveTheContext': True,
+            'greenzoneSurvivesReload': True,
         },
         'audio': {
             '_comment': 'The cards\' sound at 48000 Hz, with FM, wavetable and CD audio converted to it '

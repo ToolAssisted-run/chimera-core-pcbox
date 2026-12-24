@@ -48,6 +48,8 @@
 		"setting.mouse.about": "Tetikus yang tersambung ke mesin. Tetikus serial memakai port serial pertama (COM1). Tetikus PS/2 memerlukan mesin dengan port PS/2. Ini bagian dari mesin, jadi sebuah film memerlukan nilai yang sama.",
 		"setting.recompiler": "Rekompilator",
 		"setting.recompiler.about": "Menjalankan prosesor kelas 386 atau lebih baru lewat rekompilator PCBox, bukan penerjemahnya: jauh lebih cepat pada 486 atau Pentium. Keduanya tidak menghasilkan mesin yang sama, jadi ini bagian dari film. Tidak berpengaruh pada 8088 atau 286.",
+		"setting.renderer": "Perender",
+		"setting.renderer.about": "Cara adegan 3D digambar pada kartu NVIDIA RIVA TNT, GeForce 256 dan GeForce2. 'software' berjalan di CPU dan bersifat deterministik. 'vulkan-hw' menggunakan komputasi Vulkan di GPU host untuk 3D lebih cepat dan tidak deterministik.",
 		"setting.sound": "Kartu suara",
 		"setting.sound.about": "Kartu suara, selain pengeras suara PC yang dimiliki setiap mesin. Ini bagian dari mesin, jadi sebuah film memerlukan nilai yang sama.",
 		"setting.video": "Kartu video",

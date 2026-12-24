@@ -48,6 +48,8 @@
 		"setting.mouse.about": "Musen, der er sluttet til maskinen. En seriel mus bruger den første serielle port (COM1). En PS/2-mus kræver en maskine med PS/2-port. Den er en del af maskinen, så en film skal have den samme værdi.",
 		"setting.recompiler": "Genoversætter",
 		"setting.recompiler.about": "Kør en processor af 386-klassen eller nyere gennem genoversætteren i emulatoren PCBox i stedet for dens fortolker: meget hurtigere på en 486 eller en Pentium. De to giver ikke den samme maskine, så den er en del af filmen. Den gør intet for en 8088 eller en 286.",
+		"setting.renderer": "Renderer",
+		"setting.renderer.about": "Hvordan 3D-scener tegnes på kortene NVIDIA RIVA TNT, GeForce 256 og GeForce2. 'software' kører på CPU og er deterministisk. 'vulkan-hw' bruger Vulkan compute på værtens GPU for hurtigere 3D og er ikke deterministisk.",
 		"setting.sound": "Lydkort",
 		"setting.sound.about": "Lydkortet, ud over pc-højttaleren, som alle maskiner har. Den er en del af maskinen, så en film skal have den samme værdi.",
 		"setting.video": "Grafikkort",

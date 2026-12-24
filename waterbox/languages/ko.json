@@ -48,6 +48,8 @@
 		"setting.mouse.about": "기계에 연결된 마우스. 시리얼 마우스는 첫 번째 시리얼 포트(COM1)를 씁니다. PS/2 마우스는 PS/2 포트가 있는 기계가 필요합니다. 이것은 기계의 일부이므로 무비에는 같은 값이 필요합니다.",
 		"setting.recompiler": "리컴파일러",
 		"setting.recompiler.about": "386급 이상의 프로세서를 PCBox의 인터프리터 대신 리컴파일러로 실행합니다: 486이나 Pentium에서 훨씬 빠릅니다. 둘은 같은 기계가 되지 않으므로 무비의 일부입니다. 8088이나 286에는 아무 효과가 없습니다.",
+		"setting.renderer": "렌더러",
+		"setting.renderer.about": "NVIDIA RIVA TNT, GeForce 256 및 GeForce2 카드에서 3D 장면을 그리는 방식입니다. 'software'는 CPU에서 실행되며 결정론적입니다. 'vulkan-hw'는 호스트 GPU의 Vulkan 컴퓨트를 사용해 더 빠르게 3D를 그리며 결정론적이지 않습니다.",
 		"setting.sound": "사운드 카드",
 		"setting.sound.about": "모든 기계에 있는 PC 스피커와 별도로 다는 사운드 카드. 이것은 기계의 일부이므로 무비에는 같은 값이 필요합니다.",
 		"setting.video": "비디오 카드",

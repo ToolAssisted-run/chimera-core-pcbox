@@ -1,0 +1,143 @@
+name: chimera waterbox core
+
+# Builds and tests pcbox.chimeraCore inside miniBox on x86_64 and aarch64.
+# Commercial ROMs and games are never placed on public runners; the test
+# script builds Sergey Kiselev's free 8088 BIOS, the probe floppy, CD-ROM
+# test discs, and runs the NV4/NV10 Vulkan compute bridge tests on Lavapipe.
+
+on:
+  pull_request:
+    branches: [ "main" ]
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+  schedule:
+    - cron: '0 4 * * *'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+env:
+  CHIMERA_REF: main
+
+jobs:
+
+  gate:
+    name: tests (builds, package, contract, free PC, Vulkan compute) (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+            qt: gcc_64
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            qt: gcc_arm64
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+
+      - name: Check out Chimera
+        uses: actions/checkout@v6
+        with:
+          repository: ToolAssisted-run/chimera
+          ref: ${{ env.CHIMERA_REF }}
+          path: chimera-checkout
+          submodules: recursive
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            meson ninja-build build-essential cmake pkg-config python3 \
+            libgl1-mesa-dev libx11-dev libxext-dev libasound2-dev nasm \
+            xorriso libvulkan1 mesa-vulkan-drivers
+
+      - name: Cache Qt
+        uses: actions/cache@v4
+        with:
+          path: ~/qt
+          key: qt-6.12.0-linux-${{ matrix.arch }}-aqt-3.3.0
+
+      - name: Build Chimera (engine, chimera-run, window)
+        run: chimera-checkout/tools/ci-chimera.sh "$HOME/qt"
+
+      - name: Cache the guest toolchain
+        uses: actions/cache@v4
+        with:
+          path: |
+            chimera-checkout/extern/chimera-common-minibox/build/meson-linux
+            chimera-checkout/extern/chimera-common-minibox/build/meson-cpp
+          key: guest-cpp-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('chimera-checkout/extern/chimera-common-minibox/.git') }}-${{ hashFiles('chimera-checkout/extern/chimera-common-minibox/meson.build') }}
+
+      - name: Build miniBox (host + C++ guest toolchain)
+        run: |
+          mb="$PWD/chimera-checkout/extern/chimera-common-minibox"
+          [ -f "$mb/build/meson-linux/build.ninja" ] || meson setup "$mb/build/meson-linux" "$mb"
+          meson compile -C "$mb/build/meson-linux"
+          [ -f "$mb/build/meson-cpp/build.ninja" ] || meson setup "$mb/build/meson-cpp" "$mb" -Dguest_cpp=true
+          meson compile -C "$mb/build/meson-cpp"
+
+      - name: Fetch XTIDE Universal BIOS r638
+        run: |
+          mkdir xub-src
+          cd xub-src
+          url='https://www.xtideuniversalbios.org/svn/xtideuniversalbios/!svn/bc/638/trunk'
+          for d in XTIDE_Universal_BIOS Assembly_Library; do
+            rc=0
+            wget -q -r -np -nH --cut-dirs=6 -R 'index.html*' -e robots=off "$url/$d/" || rc=$?
+            [ "$rc" -eq 0 ] || [ "$rc" -eq 8 ] || { echo "wget failed ($rc) on $d"; exit 1; }
+          done
+          ls
+
+      - name: Fetch free 8088 BIOS source
+        run: |
+          url="$(sed -n 's/^url //p' tests/free-bios/8088_bios.ref)"
+          commit="$(sed -n 's/^commit //p' tests/free-bios/8088_bios.ref)"
+          git init -q free-bios-src
+          git -C free-bios-src remote add origin "$url"
+          git -C free-bios-src fetch -q --depth 1 origin "$commit"
+          git -C free-bios-src checkout -q FETCH_HEAD
+
+      - name: Run core test script (builds package into build/Cores)
+        env:
+          CORE_VERSION: ${{ github.sha }}
+          CHIMERA_ROOT: ${{ github.workspace }}/chimera-checkout
+          MINIBOX_DIR: ${{ github.workspace }}/chimera-checkout/extern/chimera-common-minibox
+          FREE_BIOS_SRC: ${{ github.workspace }}/free-bios-src
+          XUB_SRC: ${{ github.workspace }}/xub-src
+        run: |
+          export LD_LIBRARY_PATH="$HOME/qt/6.12.0/${{ matrix.qt }}/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          sh waterbox/run-gate.sh
+
+      - name: Publish the core package
+        uses: actions/upload-artifact@v7
+        with:
+          name: pcbox-${{ github.sha }}-${{ matrix.arch }}
+          path: build/Cores/pcbox.chimeraCore
+          if-no-files-found: error
+
+      - name: Upload test work dir on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: gate-work-${{ matrix.arch }}
+          path: build/gate/
+
+  publish:
+    name: publish
+    needs: [ gate ]
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: write
+    uses: ToolAssisted-run/chimera/.github/workflows/publish-core.yml@main
+    with:
+      core-id: pcbox
+      artifact: pcbox-${{ github.sha }}
+      package: pcbox.chimeraCore
+      arches: x86_64 aarch64

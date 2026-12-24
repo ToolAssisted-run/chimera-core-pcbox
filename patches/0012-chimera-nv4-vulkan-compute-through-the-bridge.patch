@@ -1,0 +1,630 @@
+diff --git a/src/include/86box/nv/nv_gpu_vk.h b/src/include/86box/nv/nv_gpu_vk.h
+index 824735fc9d..ba4c706d30 100644
+--- a/src/include/86box/nv/nv_gpu_vk.h
++++ b/src/include/86box/nv/nv_gpu_vk.h
+@@ -92,14 +92,21 @@
+     X(vkDestroyQueryPool)                       \
+     X(vkCmdResetQueryPool)                      \
+     X(vkCmdWriteTimestamp)                      \
+-    X(vkGetQueryPoolResults)                        X(vkEnumerateDeviceExtensionProperties)         X(vkGetPhysicalDeviceProperties2)               X(vkGetDeviceProcAddr)
++    X(vkGetQueryPoolResults)                    \
++    X(vkEnumerateDeviceExtensionProperties)     \
++    X(vkGetPhysicalDeviceProperties2)           \
++    X(vkGetDeviceProcAddr)                      \
++    X(vkFlushMappedMemoryRanges)                \
++    X(vkInvalidateMappedMemoryRanges)
+ 
+ typedef struct {
+     VkBuffer       buf;
+     VkDeviceMemory mem;
+     void          *map; /* host-visible ones */
+     VkDeviceSize   size;
+-    int            cached; /* host-visible and cached: quick for the CPU to read */
++    VkDeviceSize   alloc_size;
++    int            cached;   /* host-visible and cached: quick for the CPU to read */
++    int            coherent; /* host-visible and coherent: no flush/invalidate needed */
+ } nv_gpu_buf_t;
+ 
+ enum {
+@@ -187,6 +194,7 @@ typedef struct {
+     nv_gpu_vk_slot_t      slot[NV_GPU_SLOTS];
+     int                   nslots;
+     float                 ts_period; /* ns per tick */
++    VkDeviceSize          non_coherent_atom;
+     int                   vram_import; /* b[NV_GPU_B_VSTAGE] is svga.vram */
+     uint8_t             **vram_ref;    /* the moved svga.vram, given back at close */
+     uint8_t              *vram_block;
+@@ -212,6 +220,8 @@ extern void nv_gpu_vk_fallback(nv_gpu_vk_t *vk, int why);
+ extern void nv_gpu_vk_fallbacks(nv_gpu_vk_t *vk, int total);
+ extern void nv_gpu_vk_barrier(nv_gpu_vk_t *vk, VkCommandBuffer cb, VkPipelineStageFlags src, VkAccessFlags sa,
+                               VkPipelineStageFlags dst, VkAccessFlags da);
++extern void nv_gpu_vk_flush(nv_gpu_vk_t *vk, const nv_gpu_buf_t *b, VkDeviceSize off, VkDeviceSize size);
++extern void nv_gpu_vk_invalidate(nv_gpu_vk_t *vk, const nv_gpu_buf_t *b, VkDeviceSize off, VkDeviceSize size);
+ extern uint64_t nv_gpu_now_us(void);
+ 
+ #endif
+diff --git a/src/video/nv/nv4/nv4_core.c b/src/video/nv/nv4/nv4_core.c
+index 8a60009c1b..56adff9ca0 100644
+--- a/src/video/nv/nv4/nv4_core.c
++++ b/src/video/nv/nv4/nv4_core.c
+@@ -982,8 +982,10 @@ nv4_init(const device_t *info)
+     /* NV4_GPU=0/1 overrides the option */
+     nv4->gpu_raster = device_get_config_int("gpu_raster");
+     nv4->dbg_log_cls = (getenv("NV4_LOGCLASS") && *getenv("NV4_LOGCLASS")) ? (int) strtol(getenv("NV4_LOGCLASS"), NULL, 16) : -1;
++#ifndef CHIMERA_GUEST
+     if (getenv("NV4_GPU") && *getenv("NV4_GPU"))
+         nv4->gpu_raster = atoi(getenv("NV4_GPU"));
++#endif
+     nv4_3d_init(nv4);
+     if (NV4_IS_CELSIUS(nv4))
+         nv10_celsius_init(nv4);
+diff --git a/src/video/nv/nv4/subsystems/nv4_pgraph_3d.c b/src/video/nv/nv4/subsystems/nv4_pgraph_3d.c
+index 6f80278cc5..b61f1523e2 100644
+--- a/src/video/nv/nv4/subsystems/nv4_pgraph_3d.c
++++ b/src/video/nv/nv4/subsystems/nv4_pgraph_3d.c
+@@ -3404,11 +3404,39 @@ nv4_3d_reset(nv4_t *nv4)
+     nv4->celsius_si = -1;
+ }
+ 
++#ifdef CHIMERA_CORE
++static nv4_t *chimera_active_nv4;
++
++void
++chimera_nv4_frame_end(void)
++{
++    nv4_t *nv4 = chimera_active_nv4;
++
++    if (!nv4 || !nv4->batch3d)
++        return;
++    nv4_3d_flush(nv4);
++    if (nv4->batch3d->gpu)
++        nv4_gpu_wait(nv4->batch3d->gpu, nv4);
++}
++
++int
++chimera_nv4_gpu_active(void)
++{
++    nv4_t *nv4 = chimera_active_nv4;
++
++    return nv4 && nv4->batch3d && (nv4->batch3d->gpu != NULL);
++}
++#endif
++
+ void
+ nv4_3d_init(nv4_t *nv4)
+ {
+     nv4_3d_batch_t *b = calloc(1, sizeof(nv4_3d_batch_t));
++#ifdef CHIMERA_CORE
++    int             n = 1;
++#else
+     int             n = nv4->render_threads;
++#endif
+     const char     *v = getenv("NV4_3D_VERIFY");
+     const char     *a = getenv("NV4_3D_ASYNC");
+ 
+@@ -3433,6 +3461,9 @@ nv4_3d_init(nv4_t *nv4)
+     b->run      = 1;
+     if (nv4->gpu_raster)
+         b->gpu = nv4_gpu_init(nv4);
++#ifdef CHIMERA_CORE
++    chimera_active_nv4 = nv4;
++#endif
+     b->parallel = (n > 1) || b->gpu;
+     if (b->parallel && v && ((*v == '1') || !strcmp(v, "full"))) {
+         b->vsnap       = malloc(nv4->vram_size);
+@@ -3483,6 +3514,10 @@ nv4_3d_close(nv4_t *nv4)
+ 
+     if (!b)
+         return;
++#ifdef CHIMERA_CORE
++    if (chimera_active_nv4 == nv4)
++        chimera_active_nv4 = NULL;
++#endif
+     nv4_3d_copy_wait(nv4);
+     nv4_3d_fly_wait(b, -1);
+     if (b->nthreads > 1) {
+diff --git a/src/video/nv/nv4/subsystems/nv4_pgraph_3d_gpu.c b/src/video/nv/nv4/subsystems/nv4_pgraph_3d_gpu.c
+index 15bc9664c7..83730afd3c 100644
+--- a/src/video/nv/nv4/subsystems/nv4_pgraph_3d_gpu.c
++++ b/src/video/nv/nv4/subsystems/nv4_pgraph_3d_gpu.c
+@@ -111,6 +111,14 @@ nv4_gpu_counts(UNUSED(struct nv4_gpu_s *g), uint64_t *batches, uint64_t *fallbac
+ #    include <86box/nv/nv_gpu_vk.h>
+ #    include <86box/nv/nv4_3d_gpu_spv.h>
+ 
++#    ifdef CHIMERA_CORE
++extern int      chimera_vk_bridge_present(void);
++extern uint64_t chimera_vk_bridge_context_id(void);
++extern int      chimera_vk_bridge_take_state_loaded(void);
++extern void     chimera_vk_bridge_quiet(void);
++extern void     chimera_vk_bridge_old_device_gone(void);
++#    endif
++
+ /* Records as the kernel reads them (std430, every field 4 bytes). */
+ typedef struct {
+     int32_t  on, fmt, bpp, wlog, hlog, levels, wrap_u, wrap_v, min, mag;
+@@ -253,14 +261,130 @@ typedef struct nv4_gpu_s {
+     event_t      *compiled; /* set once the compiler thread is done: thread_wait cannot tell (on
+                                Windows _beginthread closes a finished thread's handle) */
+     uint64_t      serial_batches, runs_total, var_runs;
++#    ifdef CHIMERA_CORE
++    uint64_t      vk_ctx_id;
++    uint8_t       var_tried[GPU_V_CELSIUS + 1];
++    int           vk_dead;
++#    endif
+ } nv4_gpu_t;
+ 
+ static void gpu_compile_variants(void *priv);
+ 
++#    ifdef CHIMERA_CORE
++static int
++nv4_gpu_open_vk(nv4_gpu_t *g, nv4_t *nv4)
++{
++    const nv_gpu_vk_desc_t d = {
++        .tag        = "NV4 GPU",
++        .app_name   = NV4_IS_CELSIUS(nv4) ? "PCBox GeForce" : "PCBox RIVA TNT",
++        .vram_size  = nv4->vram_size,
++        .tex_arena  = NV4_GPU_TEX_ARENA,
++        .rec_size   = { sizeof(nv4_gpu_state_t) * B3D_STATES,
++                        GPU_EXT_OFFSET + (NV4_IS_CELSIUS(nv4) ? sizeof(nv4_3d_tri_ext_t) * B3D_TRIS : 0),
++                        sizeof(nv4_gpu_span_t) * B3D_SPANS, sizeof(nv4_gpu_row_t) * 4096 * GPU_RUNS },
++        .spv        = (const uint32_t *) nv4_gpu_spv,
++        .spv_size   = sizeof(nv4_gpu_spv),
++        .queries    = 0,
++        .push_size  = 12,
++#        ifdef CHIMERA_GUEST
++        .vram       = NULL,
++        .vram_alloc = 0,
++#        else
++        .vram       = &nv4->svga.vram,
++        .vram_alloc = nv4->vram_size + 4096,
++#        endif
++    };
++
++    memset(g->slot, 0, sizeof(g->slot));
++    memset(g->var, 0, sizeof(g->var));
++    memset(g->var_ready, 0, sizeof(g->var_ready));
++    memset(g->var_tried, 0, sizeof(g->var_tried));
++    g->next     = 0;
++    g->seq      = 0;
++    g->ncache   = 0;
++    g->tex_used = 0;
++    g->vk_dead  = 0;
++    if (!nv_gpu_vk_open(&g->vk, &d)) {
++        g->vk_dead = 1;
++        return 0;
++    }
++    for (int i = 0; i < g->vk.nslots; i++)
++        g->slot[i].vk = &g->vk.slot[i];
++    g->vk_ctx_id = chimera_vk_bridge_context_id();
++    return 1;
++}
++
++static VkPipeline
++gpu_get_variant(nv4_gpu_t *g, int i)
++{
++    if ((i < 0) || (i > GPU_V_CELSIUS))
++        return VK_NULL_HANDLE;
++    if (!g->var_tried[i]) {
++        int32_t spec[6] = { 2, 1, 1, 1, i == GPU_V_SERIAL || i == GPU_V_CELSIUS_SERIAL, i > GPU_V_SERIAL };
++
++        if (i < GPU_V_SERIAL) {
++            spec[0] = GPU_KEY_TEX(i);
++            spec[1] = (i >> 2) & 1;
++            spec[2] = (i >> 1) & 1;
++            spec[3] = i & 1;
++            spec[4] = 0;
++        }
++        g->var_tried[i] = 1;
++        g->var[i]       = nv_gpu_vk_pipeline(&g->vk, spec, 6);
++        if (g->var[i])
++            atomic_store(&g->var_ready[i], 1);
++    }
++    return g->var[i];
++}
++
++static int
++nv4_gpu_ensure_context(nv4_gpu_t *g, nv4_t *nv4)
++{
++    const int      loaded = chimera_vk_bridge_take_state_loaded();
++    const uint64_t ctx    = chimera_vk_bridge_context_id();
++
++    if (!loaded && !(ctx && (ctx != g->vk_ctx_id)))
++        return !g->vk_dead;
++
++    /* After a savestate load or session reopen the old host Vulkan device is
++     * already destroyed: drop stale handles quietly, release shadow mappings,
++     * and open a fresh Vulkan compute context from guest state. */
++    chimera_vk_bridge_quiet();
++    memset(&g->vk, 0, sizeof(g->vk));
++    memset(g->slot, 0, sizeof(g->slot));
++    memset(g->var, 0, sizeof(g->var));
++    memset(g->var_ready, 0, sizeof(g->var_ready));
++    memset(g->var_tried, 0, sizeof(g->var_tried));
++    g->next     = 0;
++    g->seq      = 0;
++    g->ncache   = 0;
++    g->tex_used = 0;
++    chimera_vk_bridge_old_device_gone();
++#        ifdef CHIMERA_GUEST
++    if (!chimera_vk_bridge_present()) {
++        g->vk_dead = 1;
++        return 0;
++    }
++#        endif
++    return nv4_gpu_open_vk(g, nv4);
++}
++#    endif
++
+ struct nv4_gpu_s *
+ nv4_gpu_init(nv4_t *nv4)
+ {
+-    nv4_gpu_t             *g = calloc(1, sizeof(nv4_gpu_t));
++    nv4_gpu_t *g = calloc(1, sizeof(nv4_gpu_t));
++#    ifdef CHIMERA_CORE
++    (void) gpu_compile_variants;
++    g->celsius   = NV4_IS_CELSIUS(nv4);
++    g->vram_size = nv4->vram_size;
++    g->run_min   = GPU_RUN_MIN;
++    if (!nv4_gpu_open_vk(g, nv4)) {
++        free(g);
++        return NULL;
++    }
++    return g;
++#    else
+     const nv_gpu_vk_desc_t d = {
+         .tag       = "NV4 GPU",
+         .app_name  = NV4_IS_CELSIUS(nv4) ? "86Box GeForce" : "86Box RIVA TNT",
+@@ -290,6 +414,7 @@ nv4_gpu_init(nv4_t *nv4)
+     g->compiled = thread_create_event();
+     thread_create(gpu_compile_variants, g);
+     return g;
++#    endif
+ }
+ 
+ void
+@@ -317,6 +442,15 @@ nv4_gpu_close(struct nv4_gpu_s *g)
+ {
+     if (!g)
+         return;
++#    ifdef CHIMERA_CORE
++    if (g->vk_dead || chimera_vk_bridge_take_state_loaded()
++        || (chimera_vk_bridge_present() && (chimera_vk_bridge_context_id() != g->vk_ctx_id))) {
++        chimera_vk_bridge_quiet();
++        chimera_vk_bridge_old_device_gone();
++        free(g);
++        return;
++    }
++#    endif
+     for (int i = 0; i < g->vk.nslots; i++)
+         if (g->slot[i].pending)
+             g->vk.vkWaitForFences(g->vk.dev, 1, &g->vk.slot[i].fence, VK_TRUE, UINT64_MAX);
+@@ -742,6 +876,9 @@ gpu_complete(nv4_gpu_t *g, nv4_t *nv4, gpu_slot_t *sl)
+             int count = gpu_host_ranges(g, sl->seq, lo, lo + (uint32_t) sl->pdown[i].size - 1, g->host_ranges);
+             for (int j = 0; j < count; j++) {
+                 const VkBufferCopy *r = &g->host_ranges[j];
++#    ifdef CHIMERA_CORE
++                nv_gpu_vk_invalidate(&g->vk, &g->vk.b[NV_GPU_B_VSTAGE], r->srcOffset, r->size);
++#    endif
+                 memcpy(nv4->svga.vram + r->dstOffset, stage + r->srcOffset, r->size);
+             }
+         }
+@@ -774,6 +911,10 @@ gpu_complete_upto(nv4_gpu_t *g, nv4_t *nv4, uint64_t seq)
+ void
+ nv4_gpu_wait(struct nv4_gpu_s *g, nv4_t *nv4)
+ {
++#    ifdef CHIMERA_CORE
++    if (!nv4_gpu_ensure_context(g, nv4))
++        return;
++#    endif
+     gpu_complete_upto(g, nv4, UINT64_MAX);
+ }
+ 
+@@ -1017,6 +1158,17 @@ nv4_gpu_shade(struct nv4_gpu_s *g, nv4_t *nv4, const nv4_3d_batch_t *b)
+ 
+     if (!b->nspans)
+         return 0;
++#    ifdef CHIMERA_CORE
++    if (!nv4_gpu_ensure_context(g, nv4))
++        return 0;
++    int celsius = b->states[0].celsius;
++    int kernel = celsius ? (b->serial ? GPU_V_CELSIUS_SERIAL : GPU_V_CELSIUS) : GPU_V_SERIAL;
++    if ((celsius || b->serial) && !gpu_get_variant(g, kernel)) {
++        nv_gpu_vk_fallback(&g->vk, NV_GPU_FB_KERNEL_WAIT);
++        g->fallbacks++;
++        return 0;
++    }
++#    else
+     int celsius = b->states[0].celsius;
+     int kernel = celsius ? (b->serial ? GPU_V_CELSIUS_SERIAL : GPU_V_CELSIUS) : GPU_V_SERIAL;
+     if ((celsius || b->serial) && !atomic_load(&g->var_ready[kernel])) {
+@@ -1024,6 +1176,7 @@ nv4_gpu_shade(struct nv4_gpu_s *g, nv4_t *nv4, const nv4_3d_batch_t *b)
+         g->fallbacks++;
+         return 0;
+     }
++#    endif
+ 
+     /* this slot's last batch (and any older one) first */
+     if (sl->pending)
+@@ -1176,8 +1329,15 @@ nv4_gpu_shade(struct nv4_gpu_s *g, nv4_t *nv4, const nv4_3d_batch_t *b)
+         for (int i = 0; i < nup; i++) {
+             const VkBufferCopy *r = &g->host_ranges[i];
+             memcpy(stage + r->srcOffset, nv4->svga.vram + r->srcOffset, r->size);
++#    ifdef CHIMERA_CORE
++            nv_gpu_vk_flush(&g->vk, &g->vk.b[NV_GPU_B_VSTAGE], r->srcOffset, r->size);
++#    endif
+         }
+     }
++#    ifdef CHIMERA_CORE
++    for (int i = 0; i < g->ntcopy; i++)
++        nv_gpu_vk_flush(&g->vk, &g->vk.b[NV_GPU_B_TSTAGE], g->tcopy[i].srcOffset, g->tcopy[i].size);
++#    endif
+ 
+     t2 = nv_gpu_now_us();
+     g->us_copy += t2 - t1;
+@@ -1204,11 +1364,18 @@ nv4_gpu_shade(struct nv4_gpu_s *g, nv4_t *nv4, const nv4_3d_batch_t *b)
+             };
+ 
+             for (int i = 0; i < 4; i++)
+-                if (rc[i].size)
++                if (rc[i].size) {
++#    ifdef CHIMERA_CORE
++                    nv_gpu_vk_flush(&g->vk, &sl->vk->rech[i], 0, rc[i].size);
++#    endif
+                     g->vk.vkCmdCopyBuffer(cb, sl->vk->rech[i].buf, sl->vk->rec[i].buf, 1, &rc[i]);
++                }
+         }
+         if (celsius) {
+             VkBufferCopy ext = { GPU_EXT_OFFSET, GPU_EXT_OFFSET, sizeof(*b->ext) * b->ntris };
++#    ifdef CHIMERA_CORE
++            nv_gpu_vk_flush(&g->vk, &sl->vk->rech[NV_GPU_R_TRIS], GPU_EXT_OFFSET, ext.size);
++#    endif
+             g->vk.vkCmdCopyBuffer(cb, sl->vk->rech[NV_GPU_R_TRIS].buf, sl->vk->rec[NV_GPU_R_TRIS].buf, 1, &ext);
+         }
+         if (g->ntcopy)
+@@ -1225,11 +1392,19 @@ nv4_gpu_shade(struct nv4_gpu_s *g, nv4_t *nv4, const nv4_3d_batch_t *b)
+ 
+             if (!r->nrows)
+                 continue;
++#    ifdef CHIMERA_CORE
++            p = gpu_get_variant(g, r->key);
++            if (p)
++                g->var_runs++;
++            else
++                p = g->vk.pipe;
++#    else
+             if (atomic_load(&g->var_ready[r->key])) {
+                 p = g->var[r->key];
+                 g->var_runs++;
+             } else
+                 p = g->vk.pipe;
++#    endif
+             /* each run sees the pixels of the ones before it */
+             if (k)
+                 nv_gpu_vk_barrier(&g->vk, cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
+diff --git a/src/video/nv/nv_gpu_vk.c b/src/video/nv/nv_gpu_vk.c
+index d73356620d..19f6e55533 100644
+--- a/src/video/nv/nv_gpu_vk.c
++++ b/src/video/nv/nv_gpu_vk.c
+@@ -28,9 +28,15 @@
+ #include <86box/plat.h>
+ #include <86box/version.h>
+ #include <86box/nv/nv_gpu_vk.h>
+-#ifdef _WIN32
++#ifdef CHIMERA_GUEST
++extern void *chimera_vk_bridge_get_gipa(void);
++extern int   chimera_vk_test_break_sync(void);
++#elif defined(CHIMERA_CORE)
++extern int   chimera_vk_test_break_sync(void);
++#endif
++#if defined(_WIN32)
+ #    include <windows.h>
+-#else
++#elif !defined(CHIMERA_GUEST)
+ #    include <dlfcn.h>
+ #endif
+ 
+@@ -75,6 +81,10 @@ nv_gpu_log(const char *fmt, ...)
+ static void
+ gpu_tel_open(const char *tag)
+ {
++#ifdef CHIMERA_CORE
++    (void) tag;
++    return;
++#else
+     static int  opened;
+     const char *te = getenv("NV_GPU_TELEMETRY");
+     char        path[1024 + 32];
+@@ -99,6 +109,7 @@ gpu_tel_open(const char *tag)
+         strftime(stamp, sizeof(stamp), "%Y-%m-%d %H:%M:%S", &tm);
+     nv_gpu_log("%s: telemetry: %s %s, host %s/%s, %s\n", tag, EMU_NAME, EMU_VERSION_FULL, GPU_TEL_OS, GPU_TEL_ARCH,
+                stamp);
++#endif
+ }
+ 
+ static void
+@@ -145,12 +156,17 @@ nv_gpu_vk_fallbacks(nv_gpu_vk_t *vk, int total)
+ uint64_t
+ nv_gpu_now_us(void)
+ {
++#ifdef CHIMERA_CORE
++    return 0;
++#else
+     struct timespec ts;
+ 
+     timespec_get(&ts, TIME_UTC);
+     return (uint64_t) ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
++#endif
+ }
+ 
++#ifndef CHIMERA_GUEST
+ static void *
+ gpu_dl_open(const char *name)
+ {
+@@ -180,6 +196,7 @@ gpu_dl_close(void *lib)
+     dlclose(lib);
+ #endif
+ }
++#endif
+ 
+ /* The block svga.vram moves to for the import: aligned to
+    GPU_VRAM_ALIGN, which covers the import alignments seen in practice
+@@ -213,6 +230,10 @@ gpu_aligned_free(void *p)
+ static int
+ gpu_load(nv_gpu_vk_t *vk)
+ {
++#ifdef CHIMERA_GUEST
++    vk->gipa = (PFN_vkGetInstanceProcAddr) chimera_vk_bridge_get_gipa();
++    return vk->gipa != NULL;
++#else
+     static const char *const cands[] = {
+ #if defined(_WIN32)
+         "vulkan-1.dll",
+@@ -233,6 +254,7 @@ gpu_load(nv_gpu_vk_t *vk)
+         return 0;
+     vk->gipa = (PFN_vkGetInstanceProcAddr) gpu_dl_sym(vk->lib, "vkGetInstanceProcAddr");
+     return vk->gipa != NULL;
++#endif
+ }
+ 
+ static uint32_t
+@@ -261,15 +283,33 @@ gpu_buf(nv_gpu_vk_t *vk, nv_gpu_buf_t *b, VkDeviceSize size, int host)
+         return 0;
+     vk->vkGetBufferMemoryRequirements(vk->dev, b->buf, &mr);
+     ai.allocationSize = mr.size;
++    b->alloc_size     = mr.size;
++    b->cached         = 0;
++    b->coherent       = 0;
+     if (host) {
+-        /* cached when there is such a type: the CPU reads rows back */
++        /* cached and coherent first; fall back to non-coherent HOST_VISIBLE
++         * (miniBox's Vulkan bridge strips HOST_COHERENT from all types). */
+         ai.memoryTypeIndex = gpu_mem_type(vk, mr.memoryTypeBits,
+                                           VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+                                               | VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+-        b->cached = ai.memoryTypeIndex != UINT32_MAX;
+-        if (ai.memoryTypeIndex == UINT32_MAX)
++        if (ai.memoryTypeIndex != UINT32_MAX) {
++            b->cached   = 1;
++            b->coherent = 1;
++        }
++        if (ai.memoryTypeIndex == UINT32_MAX) {
+             ai.memoryTypeIndex = gpu_mem_type(vk, mr.memoryTypeBits,
+                                               VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
++            if (ai.memoryTypeIndex != UINT32_MAX)
++                b->coherent = 1;
++        }
++        if (ai.memoryTypeIndex == UINT32_MAX) {
++            ai.memoryTypeIndex = gpu_mem_type(vk, mr.memoryTypeBits,
++                                              VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
++            if (ai.memoryTypeIndex != UINT32_MAX)
++                b->cached = 1;
++        }
++        if (ai.memoryTypeIndex == UINT32_MAX)
++            ai.memoryTypeIndex = gpu_mem_type(vk, mr.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
+     } else
+         ai.memoryTypeIndex = gpu_mem_type(vk, mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+     if (ai.memoryTypeIndex == UINT32_MAX)
+@@ -437,6 +477,7 @@ gpu_create(nv_gpu_vk_t *vk, const nv_gpu_vk_desc_t *d)
+     if (vk->qfam == UINT32_MAX)
+         return 0;
+     /* host memory import, for VRAM rows without CPU copies */
++#ifndef CHIMERA_GUEST
+     if (d->vram && !getenv("NV_GPU_NO_IMPORT") && (vk->vkEnumerateDeviceExtensionProperties(vk->pd, NULL, &next, NULL) == VK_SUCCESS)
+         && next && (ext = calloc(next, sizeof(*ext)))) {
+         if (vk->vkEnumerateDeviceExtensionProperties(vk->pd, NULL, &next, ext) == VK_SUCCESS)
+@@ -445,6 +486,7 @@ gpu_create(nv_gpu_vk_t *vk, const nv_gpu_vk_desc_t *d)
+                     have_host = 1;
+         free(ext);
+     }
++#endif
+     if (have_host) {
+         VkPhysicalDeviceExternalMemoryHostPropertiesEXT hp = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_MEMORY_HOST_PROPERTIES_EXT };
+         VkPhysicalDeviceProperties2                     p2 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2 };
+@@ -465,7 +507,8 @@ gpu_create(nv_gpu_vk_t *vk, const nv_gpu_vk_desc_t *d)
+         return 0;
+     }
+     vk->vkGetDeviceQueue(vk->dev, vk->qfam, 0, &vk->queue);
+-    vk->ts_period = props.limits.timestampPeriod;
++    vk->ts_period         = props.limits.timestampPeriod;
++    vk->non_coherent_atom = props.limits.nonCoherentAtomSize ? props.limits.nonCoherentAtomSize : 1;
+     /* timestamps, when this queue has them */
+     for (int i = 0; d->queries && qf[vk->qfam].timestampValidBits && (i < vk->nslots); i++) {
+         VkQueryPoolCreateInfo qpi = { VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO };
+@@ -593,12 +636,20 @@ gpu_create(nv_gpu_vk_t *vk, const nv_gpu_vk_desc_t *d)
+ int
+ nv_gpu_vk_open(nv_gpu_vk_t *vk, const nv_gpu_vk_desc_t *d)
+ {
++#ifdef CHIMERA_GUEST
++    const char *env = NULL;
++#else
+     const char *env = getenv("NV_GPU_SLOTS");
++#endif
+ 
+     memset(vk, 0, sizeof(*vk));
+     vk->tag    = d->tag;
+     gpu_tel_open(d->tag);
++#ifdef CHIMERA_CORE
++    vk->nslots = (env && *env) ? atoi(env) : (d->slots ? d->slots : 2);
++#else
+     vk->nslots = (env && *env) ? atoi(env) : (d->slots ? d->slots : NV_GPU_SLOTS_DEFAULT);
++#endif
+     if (vk->nslots < 1)
+         vk->nslots = 1;
+     if (vk->nslots > NV_GPU_SLOTS)
+@@ -651,8 +702,10 @@ nv_gpu_vk_close(nv_gpu_vk_t *vk)
+     }
+     if (vk->inst && vk->vkDestroyInstance)
+         vk->vkDestroyInstance(vk->inst, NULL);
++#ifndef CHIMERA_GUEST
+     if (vk->lib)
+         gpu_dl_close(vk->lib);
++#endif
+     /* svga.vram back in a block svga_close can free() */
+     if (vk->vram_block) {
+         uint8_t *v = calloc(vk->vram_alloc, 1);
+@@ -707,3 +760,45 @@ nv_gpu_vk_barrier(nv_gpu_vk_t *vk, VkCommandBuffer cb, VkPipelineStageFlags src,
+     mb.dstAccessMask = da;
+     vk->vkCmdPipelineBarrier(cb, src, dst, 0, 1, &mb, 0, NULL, 0, NULL);
+ }
++
++void
++nv_gpu_vk_flush(nv_gpu_vk_t *vk, const nv_gpu_buf_t *b, VkDeviceSize off, VkDeviceSize size)
++{
++    VkMappedMemoryRange r = { VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE };
++    VkDeviceSize        atom, start, end;
++
++#ifdef CHIMERA_CORE
++    if (chimera_vk_test_break_sync() & 1)
++        return;
++#endif
++    if (b->coherent || !size || !b->mem)
++        return;
++    atom  = vk->non_coherent_atom ? vk->non_coherent_atom : 1;
++    start = (off / atom) * atom;
++    end   = ((off + size + atom - 1) / atom) * atom;
++    r.memory = b->mem;
++    r.offset = start;
++    r.size   = (end >= b->alloc_size) ? VK_WHOLE_SIZE : (end - start);
++    vk->vkFlushMappedMemoryRanges(vk->dev, 1, &r);
++}
++
++void
++nv_gpu_vk_invalidate(nv_gpu_vk_t *vk, const nv_gpu_buf_t *b, VkDeviceSize off, VkDeviceSize size)
++{
++    VkMappedMemoryRange r = { VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE };
++    VkDeviceSize        atom, start, end;
++
++#ifdef CHIMERA_CORE
++    if (chimera_vk_test_break_sync() & 2)
++        return;
++#endif
++    if (b->coherent || !size || !b->mem)
++        return;
++    atom  = vk->non_coherent_atom ? vk->non_coherent_atom : 1;
++    start = (off / atom) * atom;
++    end   = ((off + size + atom - 1) / atom) * atom;
++    r.memory = b->mem;
++    r.offset = start;
++    r.size   = (end >= b->alloc_size) ? VK_WHOLE_SIZE : (end - start);
++    vk->vkInvalidateMappedMemoryRanges(vk->dev, 1, &r);
++}

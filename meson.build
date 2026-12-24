@@ -95,6 +95,25 @@ saasound = static_library('saasound', saasound_sources, include_directories: inc
   cpp_args: ['-DHAVE_CONFIG_H=1'],
   pic: not meson.is_cross_build())
 
+# NV4/NV10 Vulkan compute rasterizer (RIVA TNT / TNT2 / GeForce 256 / GeForce2):
+# compiled with miniBox's vendored Vulkan headers and -DNV4_GPU_HAVE_VULKAN.
+vk_headers_inc = mb / 'extern/vulkan-headers/include'
+vk_bridge_dir = mb / 'source/vk'
+vk_bridge_gen = custom_target('vk-bridge',
+  input: [
+    vk_bridge_dir / 'gen-vk-bridge.py',
+    mb / 'extern/vulkan-headers/registry/vk.xml',
+    vk_bridge_dir / 'vk-entry-points.txt',
+  ],
+  output: ['vk-bridge-ops.h', 'vk-bridge-guest.c', 'vk-bridge-host.inc'],
+  command: [py, '@INPUT0@', '@INPUT1@', '@INPUT2@', '@OUTDIR@'])
+
+nv4vk = static_library('nv4vk',
+  [up / 'video/nv/nv_gpu_vk.c', up / 'video/nv/nv4/subsystems/nv4_pgraph_3d_gpu.c'],
+  include_directories: inc,
+  c_args: ['-DNV4_GPU_HAVE_VULKAN', '-I' + vk_headers_inc],
+  pic: not meson.is_cross_build())
+
 # The XTIDE Universal BIOS (GPL), the ROM of PCBox's XT-IDE cards, which
 # the core carries: built from the source revision waterbox/xtide-bios/xub.ref
 # pins and written as C arrays, the image's SHA-1 checked (embed.py).
@@ -109,7 +128,8 @@ xtide_roms = custom_target('xtide-roms',
 
 plat_sources = [xtide_roms] + files(
   'waterbox/chimera-plat.c', 'waterbox/cinterface.c', 'waterbox/chimera-input.c',
-  'waterbox/chimera-audio.c', 'waterbox/chimera-overlay.c',
+  'waterbox/chimera-audio.c', 'waterbox/chimera-overlay.c', 'waterbox/vk-shim.c',
+  'waterbox/nv4-vk-selftest.c',
   up / 'plat/cdrom_ioctl_dummy.c', up / 'plat/floppy_ioctl_dummy.c')
 
 if meson.is_cross_build()
@@ -117,10 +137,12 @@ if meson.is_cross_build()
   mbdir = meson.get_external_property('minibox_dir')
   mbuild = meson.get_external_property('minibox_build')
   sr = meson.get_external_property('guest_sysroot')
-  executable('core', plat_sources,
+  executable('core',
+    plat_sources + [vk_bridge_gen[0], vk_bridge_gen[1], vk_bridge_dir / 'vk-guest.c'],
     name_suffix: 'wbx',
-    include_directories: inc + [include_directories('waterbox')],
-    link_whole: [emu, saasound],
+    include_directories: inc + [include_directories('waterbox', up / 'video/nv/nv4/subsystems')],
+    c_args: ['-I' + vk_headers_inc, '-I' + vk_bridge_dir],
+    link_whole: [emu, saasound, nv4vk],
     link_args: [
       '-static', '-no-pie',
       '-Wl,--eh-frame-hdr', '-Wl,-O2', '-Wl,--no-relax',
@@ -132,22 +154,25 @@ if meson.is_cross_build()
 else
   # ---- the native reference -------------------------------------------------
   m = meson.get_compiler('c').find_library('m', required: false)
+  dl = meson.get_compiler('c').find_library('dl', required: false)
   executable('run-native', plat_sources + files('waterbox/run-native.c'),
-    include_directories: [include_directories('waterbox/native-shim', 'waterbox')] + inc,
+    include_directories: [include_directories('waterbox/native-shim', 'waterbox', up / 'video/nv/nv4/subsystems')] + inc,
     c_args: ['-I' + mb / 'source/guest/include', '-I' + mb / 'extern/jsmn'],
-    link_whole: [emu, saasound],
-    dependencies: [m])
+    link_whole: [emu, saasound, nv4vk],
+    dependencies: [m, dl])
 
   # PCBox's own tables, for the declaration (tools/gen-config.py)
   executable('list-machines', plat_sources + files('waterbox/list-machines.c'),
-    include_directories: [include_directories('waterbox/native-shim', 'waterbox')] + inc,
+    include_directories: [include_directories('waterbox/native-shim', 'waterbox', up / 'video/nv/nv4/subsystems')] + inc,
     c_args: ['-I' + mb / 'source/guest/include', '-I' + mb / 'extern/jsmn'],
-    link_whole: [emu, saasound],
-    dependencies: [m])
+    link_whole: [emu, saasound, nv4vk],
+    dependencies: [m, dl])
 
   mbhost = mb / 'build/meson-linux/source/host'
-  executable('run-wbx', files('waterbox/run-wbx.c'),
-    c_args: ['-I' + mb / 'source/host'],
+  executable('run-wbx',
+    [files('waterbox/run-wbx.c'), vk_bridge_gen[0], vk_bridge_gen[2], vk_bridge_dir / 'vk-host.c'],
+    c_args: ['-I' + mb / 'source/host', '-I' + vk_bridge_dir, '-I' + vk_headers_inc],
     link_args: [mbhost / 'libminiboxhost.so'],
+    dependencies: [dl],
     build_rpath: mbhost)
 endif

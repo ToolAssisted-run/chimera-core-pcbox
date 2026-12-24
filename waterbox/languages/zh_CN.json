@@ -48,6 +48,8 @@
 		"setting.mouse.about": "接在机器上的鼠标。串口鼠标占用第一个串口（COM1）。PS/2 鼠标需要带 PS/2 接口的机器。它是机器的一部分，所以录像需要相同的值。",
 		"setting.recompiler": "重编译器",
 		"setting.recompiler.about": "用 PCBox 的重编译器而不是解释器运行 386 级及以后的处理器：在 486 或 Pentium 上快得多。两者给出的不是同一台机器，所以它是录像的一部分。对 8088 或 286 不起作用。",
+		"setting.renderer": "渲染器",
+		"setting.renderer.about": "在 NVIDIA RIVA TNT、GeForce 256 和 GeForce2 显卡上绘制 3D 场景的方式。'software' 在 CPU 上运行且具有确定性。'vulkan-hw' 在宿主机 GPU 上使用 Vulkan 计算加速 3D 着色，不具有确定性。",
 		"setting.sound": "声卡",
 		"setting.sound.about": "声卡，在每台机器都有的 PC 扬声器之外。它是机器的一部分，所以录像需要相同的值。",
 		"setting.video": "显卡",

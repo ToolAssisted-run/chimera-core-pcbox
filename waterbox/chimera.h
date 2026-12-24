@@ -73,4 +73,19 @@ int chimera_audio_pairs(void);
 int chimera_rand(void);
 void chimera_srand(unsigned seed);
 
+/* Vulkan compute bridge shim (waterbox/vk-shim.c) and NV4 frame-end sync */
+void chimera_vk_bridge_install(uint64_t addr);
+int chimera_vk_bridge_present(void);
+void *chimera_vk_bridge_get_gipa(void);
+uint64_t chimera_vk_bridge_context_id(void);
+void chimera_vk_bridge_describe(char *out, uint32_t size);
+void chimera_vk_bridge_note_state_loaded(void);
+int chimera_vk_bridge_take_state_loaded(void);
+void chimera_vk_bridge_quiet(void);
+void chimera_vk_bridge_old_device_gone(void);
+void chimera_vk_set_test_break_sync(int mask);
+int chimera_vk_test_break_sync(void);
+void chimera_nv4_frame_end(void);
+int chimera_nv4_gpu_active(void);
+
 #endif

@@ -48,6 +48,8 @@
 		"setting.mouse.about": "Koneeseen liitetty hiiri. Sarjahiiri vie ensimmäisen sarjaportin (COM1). PS/2-hiiri tarvitsee koneen, jossa on PS/2-portti. Se on osa konetta, joten elokuva tarvitsee saman arvon.",
 		"setting.recompiler": "Uudelleenkääntäjä",
 		"setting.recompiler.about": "Ajaa 386-luokan tai uudemman suorittimen PCBox-emulaattorin uudelleenkääntäjällä tulkin sijaan: paljon nopeampi 486- tai Pentium-koneessa. Ne eivät anna samaa konetta, joten asetus on osa elokuvaa. Suorittimille 8088 ja 286 se ei tee mitään.",
+		"setting.renderer": "Piirtäjä",
+		"setting.renderer.about": "Miten 3D-kuva piirretään korteilla NVIDIA RIVA TNT, GeForce 256 ja GeForce2. 'software' ajetaan suorittimella ja on deterministinen. 'vulkan-hw' käyttää rajapintaa Vulkan isäntäkoneen grafiikkasuorittimella nopeampaan 3D-piirtoon eikä ole deterministinen.",
 		"setting.sound": "Äänikortti",
 		"setting.sound.about": "Äänikortti PC-kaiuttimen lisäksi, joka jokaisessa koneessa on. Se on osa konetta, joten elokuva tarvitsee saman arvon.",
 		"setting.video": "Näytönohjain",

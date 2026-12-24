@@ -15,10 +15,13 @@
 #include <limits.h>
 
 #include "minibox.h"
+#include "vk-host.h"
 
 #include "gate-harness.h"
 
 static mb_host *g_host;
+static int g_use_gpu;
+static void (*g_state_loaded)(void);
 
 typedef struct { FILE *f; } freader;
 static intptr_t file_read(uintptr_t ud, uint8_t *data, uintptr_t size)
@@ -91,6 +94,10 @@ static int do_load(const uint8_t *buf, size_t len)
 		fprintf(stderr, "run-wbx: load: %s\n", (const char *)r.error_message);
 		return 0;
 	}
+	if (g_use_gpu)
+		chimera_vk_host_state_loaded();
+	if (g_state_loaded)
+		g_state_loaded();
 	return 1;
 }
 
@@ -158,6 +165,8 @@ static int read_layout(const char *config, mb_memory_layout_template *l)
 }
 
 static const char *g_roms;
+static const char *g_vk_selftest;
+static int g_vk_break_sync;
 #define MAX_FILES 32
 static const char *g_slot[MAX_FILES], *g_path[MAX_FILES];
 static int g_files;
@@ -166,6 +175,18 @@ static int own_option(const char *name, const char *value)
 {
 	if (!strcmp(name, "--roms")) {
 		g_roms = value;
+		return 1;
+	}
+	if (!strcmp(name, "--gpu")) {
+		g_use_gpu = atoi(value);
+		return 1;
+	}
+	if (!strcmp(name, "--vk-selftest")) {
+		g_vk_selftest = value;
+		return 1;
+	}
+	if (!strcmp(name, "--vk-break-sync")) {
+		g_vk_break_sync = atoi(value);
 		return 1;
 	}
 	if (!strcmp(name, "--file")) {
@@ -178,6 +199,102 @@ static int own_option(const char *name, const char *value)
 		return 1;
 	}
 	return 0;
+}
+
+static int run_vk_selftest(void)
+{
+	void (*break_sync)(int) = (void (*)(int))proc("DebugVkBreakSync");
+	int (*vk_begin)(int, int) = (int (*)(int, int))proc("DebugNv4VkBegin");
+	int (*vk_step)(int, uint64_t *, uint64_t *, uint32_t *, uint64_t *, uint64_t *) =
+		(int (*)(int, uint64_t *, uint64_t *, uint32_t *, uint64_t *, uint64_t *))proc("DebugNv4VkStep");
+	void (*vk_end)(void) = (void (*)(void))proc("DebugNv4VkEnd");
+
+	const int celsius = !strncmp(g_vk_selftest, "celsius-", 8);
+	const char *sub = celsius ? g_vk_selftest + 8 : (!strncmp(g_vk_selftest, "tnt-", 4) ? g_vk_selftest + 4 : g_vk_selftest);
+	const int use_gpu = strcmp(sub, "cpu") != 0;
+	const int reload = !strcmp(sub, "gpu-reload");
+	const char *save_path = !strncmp(sub, "gpu-save:", 9) ? sub + 9 : NULL;
+	const char *load_path = !strncmp(sub, "gpu-load:", 9) ? sub + 9 : NULL;
+
+	if (g_vk_break_sync)
+		break_sync(g_vk_break_sync);
+	if (!vk_begin(celsius, use_gpu)) {
+		fprintf(stderr, "vk-selftest: DebugNv4VkBegin(%d, %d) failed\n", celsius, use_gpu);
+		return 1;
+	}
+	if (!do_seal())
+		return 1;
+
+	uint64_t c[3] = { 0 }, d[3] = { 0 }, nb[3] = { 0 }, nf[3] = { 0 };
+	uint32_t lit[3] = { 0 };
+	uint8_t *saved = NULL;
+	size_t saved_len = 0;
+
+	if (load_path) {
+		FILE *sf = fopen(load_path, "rb");
+		if (!sf) {
+			fprintf(stderr, "vk-selftest: cannot open state %s\n", load_path);
+			return 1;
+		}
+		fseek(sf, 0, SEEK_END);
+		saved_len = (size_t)ftell(sf);
+		fseek(sf, 0, SEEK_SET);
+		saved = (uint8_t *)malloc(saved_len);
+		if (!saved || fread(saved, 1, saved_len, sf) != saved_len) {
+			fclose(sf);
+			free(saved);
+			fprintf(stderr, "vk-selftest: short read %s\n", load_path);
+			return 1;
+		}
+		fclose(sf);
+		if (!do_load(saved, saved_len)) {
+			free(saved);
+			return 1;
+		}
+		free(saved);
+		saved = NULL;
+	} else {
+		if (!vk_step(0, &c[0], &d[0], &lit[0], &nb[0], &nf[0]))
+			return 1;
+		if (reload || save_path) {
+			if (!do_save(&saved, &saved_len))
+				return 1;
+			if (save_path) {
+				FILE *sf = fopen(save_path, "wb");
+				if (!sf || fwrite(saved, 1, saved_len, sf) != saved_len) {
+					if (sf)
+						fclose(sf);
+					free(saved);
+					return 1;
+				}
+				fclose(sf);
+			}
+			if (reload) {
+				if (!do_load(saved, saved_len)) {
+					free(saved);
+					return 1;
+				}
+			}
+			free(saved);
+			saved = NULL;
+		}
+	}
+	if (!vk_step(1, &c[1], &d[1], &lit[1], &nb[1], &nf[1]))
+		return 1;
+	if (!vk_step(2, &c[2], &d[2], &lit[2], &nb[2], &nf[2]))
+		return 1;
+	vk_end();
+
+	long last_op = 0;
+	unsigned long refused = g_use_gpu ? chimera_vk_host_refused(&last_op) : 0;
+	const char *desc = g_use_gpu ? chimera_vk_host_description() : "none";
+	printf("vk-selftest mode=%s step0=%016llx:%016llx:%u:%llu:%llu step1=%016llx:%016llx:%u:%llu:%llu step2=%016llx:%016llx:%u:%llu:%llu refused=%lu lastOp=%ld gpu=%s\n",
+	       g_vk_selftest,
+	       (unsigned long long)c[0], (unsigned long long)d[0], lit[0], (unsigned long long)nb[0], (unsigned long long)nf[0],
+	       (unsigned long long)c[1], (unsigned long long)d[1], lit[1], (unsigned long long)nb[1], (unsigned long long)nf[1],
+	       (unsigned long long)c[2], (unsigned long long)d[2], lit[2], (unsigned long long)nb[2], (unsigned long long)nf[2],
+	       refused, last_op, desc ? desc : "");
+	return refused == 0 ? 0 : 1;
 }
 
 int main(int argc, char **argv)
@@ -261,6 +378,32 @@ int main(int argc, char **argv)
 		return 2;
 	}
 
+	g_state_loaded = (void (*)(void))proc("StateLoaded");
+	if (g_use_gpu) {
+		char vkerr[256] = "";
+		if (chimera_vk_host_init(vkerr, (int)sizeof vkerr) != 0) {
+			fprintf(stderr, "run-wbx: Vulkan init failed: %s\n", vkerr);
+			return 2;
+		}
+		mb_return cbr;
+		wbx_get_callback_addr(g_host, (void *)&chimera_vk_host_dispatch, 2, &cbr);
+		if (cbr.error_message[0] || !cbr.data) {
+			fprintf(stderr, "run-wbx: Vulkan callback failed: %s\n", (const char *)cbr.error_message);
+			return 2;
+		}
+		void (*set_vk)(uint64_t) = (void (*)(uint64_t))proc("SetVulkanBridge");
+		set_vk((uint64_t)cbr.data);
+	}
+
+	if (g_vk_selftest) {
+		const int rc = run_vk_selftest();
+		if (g_use_gpu)
+			chimera_vk_host_shutdown();
+		fflush(stdout);
+		fflush(stderr);
+		return rc;
+	}
+
 	/* on Linux the guest's calling convention is the host's: the exports are
 	 * called as plain functions */
 	const struct harness_core core = {
@@ -287,6 +430,8 @@ int main(int argc, char **argv)
 		do_seal, do_save, do_load,
 	};
 	const int result = harness_run(&core, &o);
+	if (g_use_gpu)
+		chimera_vk_host_shutdown();
 	fflush(stdout);
 	fflush(stderr);
 	return result;

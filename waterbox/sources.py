@@ -67,6 +67,8 @@ LEFT_OUT_FILES = {
     # optional host features
     'gdbstub.c', 'discord.c', 'thread.cpp', 'vnc.c', 'vnc_keymap.c',
     'device/vfio.c', 'automation.c',
+    # NV4 Vulkan compute lane: built in meson.build with -DNV4_GPU_HAVE_VULKAN
+    'video/nv/nv4/subsystems/nv4_pgraph_3d_gpu.c',
 }
 
 

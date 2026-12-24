@@ -48,6 +48,8 @@
 		"setting.mouse.about": "Chuột cắm vào máy. Chuột nối tiếp dùng cổng nối tiếp đầu tiên (COM1). Chuột PS/2 cần máy có cổng PS/2. Đây là một phần của máy, vì vậy một phim cần cùng giá trị.",
 		"setting.recompiler": "Trình biên dịch lại",
 		"setting.recompiler.about": "Chạy bộ xử lý loại 386 trở lên bằng trình biên dịch lại của PCBox thay cho trình thông dịch: nhanh hơn nhiều trên 486 hay Pentium. Hai cách không cho cùng một máy, vì vậy đây là một phần của phim. Không có tác dụng với 8088 hay 286.",
+		"setting.renderer": "Trình kết xuất",
+		"setting.renderer.about": "Cách vẽ cảnh 3D trên các card NVIDIA RIVA TNT, GeForce 256 và GeForce2. 'software' chạy trên CPU và mang tính tất định. 'vulkan-hw' dùng tính toán Vulkan trên GPU máy chủ để 3D nhanh hơn và không tất định.",
 		"setting.sound": "Card âm thanh",
 		"setting.sound.about": "Card âm thanh, bên cạnh loa PC mà máy nào cũng có. Đây là một phần của máy, vì vậy một phim cần cùng giá trị.",
 		"setting.video": "Card màn hình",

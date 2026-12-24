@@ -48,6 +48,8 @@
 		"setting.mouse.about": "El ratolí connectat a la màquina. Un ratolí sèrie ocupa el primer port sèrie (COM1). Un ratolí PS/2 necessita una màquina amb port PS/2. Forma part de la màquina, així que una pel·lícula necessita el mateix valor.",
 		"setting.recompiler": "Recompilador",
 		"setting.recompiler.about": "Executa un processador de classe 386 o posterior amb el recompilador de PCBox en lloc del seu intèrpret: molt més ràpid en un 486 o un Pentium. Tots dos no donen la mateixa màquina, així que forma part de la pel·lícula. No fa res per a un 8088 o un 286.",
+		"setting.renderer": "Renderitzador",
+		"setting.renderer.about": "Com es dibuixen les escenes 3D en targetes NVIDIA RIVA TNT, GeForce 256 i GeForce2. 'software' corre a la CPU i és determinista. 'vulkan-hw' utilitza computació Vulkan a la GPU amfitriona per a un ombrejat 3D més ràpid i no és determinista.",
 		"setting.sound": "Targeta de so",
 		"setting.sound.about": "La targeta de so, a més de l'altaveu del PC que té tota màquina. Forma part de la màquina, així que una pel·lícula necessita el mateix valor.",
 		"setting.video": "Targeta de vídeo",

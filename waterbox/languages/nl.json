@@ -48,6 +48,8 @@
 		"setting.mouse.about": "De muis die op de machine is aangesloten. Een seriële muis gebruikt de eerste seriële poort (COM1). Een PS/2-muis heeft een machine met een PS/2-poort nodig. Het hoort bij de machine, dus een film heeft dezelfde waarde nodig.",
 		"setting.recompiler": "Hercompiler",
 		"setting.recompiler.about": "Laat een processor van de 386-klasse of nieuwer draaien via de hercompiler van PCBox in plaats van de interpreter: veel sneller op een 486 of een Pentium. De twee geven niet dezelfde machine, dus het hoort bij de film. Voor een 8088 of een 286 doet het niets.",
+		"setting.renderer": "Renderer",
+		"setting.renderer.about": "Hoe 3D-scenes worden getekend op kaarten van NVIDIA RIVA TNT, GeForce 256 en GeForce2. 'software' draait op de CPU en is deterministisch. 'vulkan-hw' gebruikt Vulkan compute op de host-GPU voor snellere 3D en is niet deterministisch.",
 		"setting.sound": "Geluidskaart",
 		"setting.sound.about": "De geluidskaart, naast de pc-luidspreker die elke machine heeft. Het hoort bij de machine, dus een film heeft dezelfde waarde nodig.",
 		"setting.video": "Videokaart",

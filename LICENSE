@@ -1,0 +1,50 @@
+GNU General Public License, version 2 or later
+
+This repository's own files - the platform layer, the guest interface, the
+Vulkan bridge shim and the test runners under waterbox/, the tools under
+tools/, the tests under tests/, the build files and the documents - are
+Copyright (c) 2026 Sergio Martin and the Chimera contributors, and are free
+software: you can redistribute them and/or modify them under the terms of
+the GNU General Public License as published by the Free Software Foundation,
+either version 2 of the License, or (at your option) any later version. They
+are distributed in the hope that they will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See the GNU General Public License for more
+details: extern/pcbox/COPYING has its text (version 2).
+
+The patches under patches/ are changes to PCBox and are under PCBox's terms,
+the GNU General Public License version 2 or later.
+
+-------------------------------------------------------------------------------
+
+What this license covers, and what it does not
+
+It does not cover what the repository builds from. The emulator is PCBox
+(https://github.com/PCBox/PCBox), at the commit checked out in extern/pcbox,
+under the GNU General Public License version 2 or later. The parts of PCBox
+that the package is built from carry other free licenses beside it, each
+listed with its text in waterbox/package-licenses.json: XTCE-Blue (MIT),
+ymfm (BSD 3-Clause), Berkeley SoftFloat 3e with Bochs' extensions (BSD
+3-Clause and SoftFloat 2 terms), Nuked OPL3 and ESFMu (GNU Lesser General
+Public License 2.1 or later), reSID-fp (GNU General Public License 2 or
+later), SAASound (BSD 3-Clause), Musashi (MIT), MiniVHD, ayumi and cJSON
+(MIT), and the LZW routines of Michael Dipperstein (GNU Lesser General
+Public License version 3 or later), with which PCBox reads Teledisk (.td0)
+images saved with the old compression.
+
+Because of those LZW routines, the program in the built package,
+pcbox.chimeraCore, is under the GNU General Public License version 3 or
+later: PCBox's "or later" allows it, and version 3 of the Lesser GPL needs
+it.
+
+The package carries one built-in BIOS: the XTIDE Universal BIOS (GNU General
+Public License version 2 or later), built from source at revision 638 for
+the XT-IDE hard disk cards. Every other ROM, BIOS or firmware file is
+supplied by the user from the PCBox / 86Box ROM set.
+
+The tests build Sergey Kiselev's 8088 BIOS (GNU General Public License
+version 3) and a stand-in character ROM from its font for the free test PC.
+Neither is in this repository or in the package.
+
+No commercial ROM, BIOS, firmware or game is in this repository or in the
+package.

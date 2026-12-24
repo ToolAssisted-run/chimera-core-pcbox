@@ -48,6 +48,8 @@
 		"setting.mouse.about": "接在機器上的滑鼠。序列埠滑鼠占用第一個序列埠（COM1）。PS/2 滑鼠需要帶 PS/2 連接埠的機器。它是機器的一部分，所以錄像需要相同的值。",
 		"setting.recompiler": "重編譯器",
 		"setting.recompiler.about": "用 PCBox 的重編譯器而不是直譯器執行 386 級及以後的處理器：在 486 或 Pentium 上快得多。兩者給出的不是同一台機器，所以它是錄像的一部分。對 8088 或 286 不起作用。",
+		"setting.renderer": "算繪器",
+		"setting.renderer.about": "在 NVIDIA RIVA TNT、GeForce 256 與 GeForce2 顯示卡上繪製 3D 場景的方式。'software' 在 CPU 上執行且具確定性。'vulkan-hw' 在主機 GPU 上使用 Vulkan 運算加速 3D 著色，不具確定性。",
 		"setting.sound": "音效卡",
 		"setting.sound.about": "音效卡，在每台機器都有的 PC 喇叭之外。它是機器的一部分，所以錄像需要相同的值。",
 		"setting.video": "顯示卡",

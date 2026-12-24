@@ -48,6 +48,8 @@
 		"setting.mouse.about": "Mysz podłączona do maszyny. Mysz szeregowa zajmuje pierwszy port szeregowy (COM1). Mysz PS/2 wymaga maszyny z portem PS/2. To część maszyny, więc film potrzebuje tej samej wartości.",
 		"setting.recompiler": "Rekompilator",
 		"setting.recompiler.about": "Uruchamia procesor klasy 386 lub nowszy przez rekompilator emulatora PCBox zamiast jego interpretera: dużo szybciej na 486 lub Pentium. Oba nie dają tej samej maszyny, więc to część filmu. Dla 8088 lub 286 nic nie zmienia.",
+		"setting.renderer": "Renderer",
+		"setting.renderer.about": "Sposób rysowania scen 3D na kartach NVIDIA RIVA TNT, GeForce 256 i GeForce2. 'software' działa na CPU i jest deterministyczny. 'vulkan-hw' używa obliczeń Vulkan na GPU gospodarza dla szybszego 3D i nie jest deterministyczny.",
 		"setting.sound": "Karta dźwiękowa",
 		"setting.sound.about": "Karta dźwiękowa, obok głośnika PC, który ma każda maszyna. To część maszyny, więc film potrzebuje tej samej wartości.",
 		"setting.video": "Karta graficzna",

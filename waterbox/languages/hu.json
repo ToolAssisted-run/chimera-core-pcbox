@@ -48,6 +48,8 @@
 		"setting.mouse.about": "A géphez csatlakoztatott egér. A soros egér az első soros portot (COM1) foglalja el. A PS/2 egérhez PS/2 porttal rendelkező gép kell. A gép része, ezért egy filmnek ugyanez az érték kell.",
 		"setting.recompiler": "Újrafordító",
 		"setting.recompiler.about": "A 386 osztályú vagy újabb processzort a PCBox emulátor újrafordítójával futtatja az értelmező helyett: egy 486 vagy Pentium gépen sokkal gyorsabb. A kettő nem ugyanazt a gépet adja, ezért a film része. Egy 8088 vagy 286 processzornál nem tesz semmit.",
+		"setting.renderer": "Megjelenítő",
+		"setting.renderer.about": "Hogyan rajzolódnak ki a 3D jelenetek az NVIDIA RIVA TNT, GeForce 256 és GeForce2 kártyákon. A 'software' CPU-n fut és determinisztikus. A 'vulkan-hw' a Vulkan compute képességét használja a gazda GPU-ján a gyorsabb 3D érdekében, és nem determinisztikus.",
 		"setting.sound": "Hangkártya",
 		"setting.sound.about": "A hangkártya, a PC-hangszórón kívül, amely minden gépben van. A gép része, ezért egy filmnek ugyanez az érték kell.",
 		"setting.video": "Videokártya",

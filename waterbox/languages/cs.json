@@ -48,6 +48,8 @@
 		"setting.mouse.about": "Myš připojená ke stroji. Sériová myš zabírá první sériový port (COM1). Myš PS/2 potřebuje stroj s portem PS/2. Je to součást stroje, takže film potřebuje stejnou hodnotu.",
 		"setting.recompiler": "Rekompilátor",
 		"setting.recompiler.about": "Spouští procesor třídy 386 nebo novější rekompilátorem emulátoru PCBox místo jeho interpretu: na stroji s procesorem 486 nebo Pentium je mnohem rychlejší. Oba nedávají tentýž stroj, proto je součástí filmu. Pro 8088 nebo 286 nedělá nic.",
+		"setting.renderer": "Vykreslovač",
+		"setting.renderer.about": "Jak se vykreslují 3D scény na kartách NVIDIA RIVA TNT, GeForce 256 a GeForce2. 'software' běží na CPU a je deterministický. 'vulkan-hw' používá výpočty Vulkan na hostitelské GPU pro rychlejší 3D a není deterministický.",
 		"setting.sound": "Zvuková karta",
 		"setting.sound.about": "Zvuková karta, vedle reproduktoru PC, který má každý stroj. Je to součást stroje, takže film potřebuje stejnou hodnotu.",
 		"setting.video": "Grafická karta",

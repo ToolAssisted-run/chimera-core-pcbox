@@ -415,8 +415,14 @@ static int compose_cfg(void)
 			cfg_add("\n[%s]\n", vd->name);
 			if (has_threads)
 				cfg_add("render_threads = 1\n");
-			if (has_gpu)
-				cfg_add("gpu_raster = %d\n", !strcmp(rendererStr, "vulkan-hw") ? 1 : 0);
+			if (has_gpu) {
+				int want_gpu = !strcmp(rendererStr, "vulkan-hw") ? 1 : 0;
+#ifdef CHIMERA_GUEST
+				if (want_gpu && !chimera_vk_bridge_present())
+					want_gpu = 0;
+#endif
+				cfg_add("gpu_raster = %d\n", want_gpu);
+			}
 			if (has_mem && vmem > 0)
 				cfg_add("memory = %ld\n", vmem);
 		}
@@ -863,6 +869,7 @@ ECL_EXPORT void FrameAdvance(uint64_t packed)
 		pc_run();
 		chimera_ms++;
 	}
+	chimera_nv4_frame_end();
 	chimera_audio_advance_ms(chimera_ms);
 	g_frames++;
 	/* the relative axes are this frame's movement: spent */
@@ -916,6 +923,11 @@ ECL_EXPORT int GetMemoryDomainWritable(int i) { return i == 0 || (i == 1 && card
 /* The controls: chimera-input.c. */
 ECL_EXPORT void SetButton(int32_t index, int32_t state) { chimera_set_button(index, state); }
 ECL_EXPORT void SetAxis(int32_t index, int32_t value) { chimera_set_axis(index, value); }
+
+/* Vulkan bridge exports (docs/gpu-bridge.md) */
+ECL_EXPORT void SetVulkanBridge(uint64_t addr) { chimera_vk_bridge_install(addr); }
+ECL_EXPORT void StateLoaded(void) { chimera_vk_bridge_note_state_loaded(); }
+ECL_EXPORT int IsGpuActive(void) { return chimera_nv4_gpu_active(); }
 
 /* -------------------------------------------- save data (docs/save-data.md)
  *
