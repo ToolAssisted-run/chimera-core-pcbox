@@ -1,0 +1,44 @@
+diff --git a/src/io.c b/src/io.c
+--- a/src/io.c
++++ b/src/io.c
+@@ -34,6 +34,16 @@
+ #include <86box/pci.h>
+ #include <86box/sio.h>
+ 
++#ifdef CHIMERA_CORE
++/* A Chimera core notes each port the machine reads, to tell a frame in
++ * which the program read its keyboard, mouse or joystick from one in which
++ * nobody looked (a lag frame). It only looks; it changes no answer. */
++extern void chimera_port_read(uint16_t port);
++#    define CHIMERA_PORT_READ(port) chimera_port_read(port)
++#else
++#    define CHIMERA_PORT_READ(port)
++#endif
++
+ #define NPORTS 65536 /* PC/AT supports 64K ports */
+ 
+ typedef struct _io_ {
+@@ -515,6 +525,7 @@ inb(uint16_t port)
+ #endif
+ 
+     io_port = port;
++    CHIMERA_PORT_READ(port);
+     io_cycle = 1;
+     io_cycle_smi = 0;
+     io_size = 1;
+@@ -620,6 +631,7 @@ inw(uint16_t port)
+ 
+     cpu_pc98_io_wait(port, 2);
+     io_port = port;
++    CHIMERA_PORT_READ(port);
+     io_cycle = 1;
+     io_cycle_smi = 0;
+     io_size = 2;
+@@ -803,6 +815,7 @@ inl(uint16_t port)
+ 
+     cpu_pc98_io_wait(port, 4);
+     io_port = port;
++    CHIMERA_PORT_READ(port);
+     io_cycle = 1;
+     io_cycle_smi = 0;
+     io_size = 4;

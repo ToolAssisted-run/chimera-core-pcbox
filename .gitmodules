@@ -1,0 +1,3 @@
+[submodule "extern/pcbox"]
+	path = extern/pcbox
+	url = https://github.com/PCBox/PCBox.git

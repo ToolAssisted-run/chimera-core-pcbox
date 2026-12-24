@@ -1,0 +1,61 @@
+diff --git a/src/video/video.c b/src/video/video.c
+--- a/src/video/video.c
++++ b/src/video/video.c
+@@ -476,7 +476,16 @@ video_blit_memtoscreen_monitor(int x, int y, int w, int h, monitor_t *monitor)
+     monitor->mon_blit_data_ptr->h             = h;
+     monitor->mon_renderedframes++;
+ 
++#ifdef CHIMERA_CORE
++    /* A Chimera core has one thread: the picture is handed over here, in
++     * place, and not by a thread of its own that runs when the host gets to
++     * it. The platform's blit_func calls video_blit_complete_monitor(). */
++    if (blit_func)
++        blit_func(x, y, w, h, monitor);
++    monitor->mon_blit_data_ptr->busy = 0;
++#else
+     thread_set_event(monitor->mon_blit_data_ptr->wake_blit_thread);
++#endif
+     MTR_END("video", "video_blit_memtoscreen");
+ }
+ 
+@@ -490,7 +499,15 @@ video_reblit_monitor(monitor_t *monitor)
+ 
+     data->busy = 1;
+     data->buffer_in_use = 1;
++#ifdef CHIMERA_CORE
++    if (blit_func)
++        blit_func(data->x, data->y, data->w, data->h, data->monitor);
++    else
++        video_blit_complete_monitor(data->monitor);
++    data->busy = 0;
++#else
+     thread_set_event(data->wake_blit_thread);
++#endif
+ }
+ 
+ /* Character clocks from the selected HSYNC edge to the next line.
+@@ -977,9 +993,13 @@ video_monitor_create_named(unsigned flags, const char *settings_name)
+ 
+     if (data->id != 0)
+         ui_init_monitor(monitor);
++#ifndef CHIMERA_CORE
+     data->blit_thread = thread_create(blit_thread, data);
+     if (!data->blit_thread)
+         fatal("Unable to start a video blit thread\n");
++#else
++    (void) blit_thread;
++#endif
+ 
+     return monitor;
+ }
+@@ -996,8 +1016,10 @@ video_monitor_close(monitor_t *monitor)
+         data->release_target(data->release_target_opaque);
+     video_wait_for_blit_monitor(monitor);
+     data->thread_run = 0;
++#ifndef CHIMERA_CORE
+     thread_set_event(data->wake_blit_thread);
+     thread_wait(data->blit_thread);
++#endif
+ 
+     thread_wait_mutex(monitor_mutex);
+     blit_data_t **link = &monitor_list;

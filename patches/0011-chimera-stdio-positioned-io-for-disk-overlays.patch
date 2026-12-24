@@ -1,0 +1,47 @@
+diff --git a/src/disk/minivhd/minivhd_util.c b/src/disk/minivhd/minivhd_util.c
+index 0e7458ae1e..f32bb32027 100644
+--- a/src/disk/minivhd/minivhd_util.c
++++ b/src/disk/minivhd/minivhd_util.c
+@@ -451,6 +451,26 @@ mvhd_pio(FILE *stream, void *buf, size_t len, int64_t offset, int is_write)
+     if (offset < 0)
+         return -1;
+ 
++#ifdef CHIMERA_CORE
++    /* Writable disk images use fopencookie() overlays with no host fd. */
++    const off_t saved = ftello(stream);
++    if (fseeko(stream, (off_t) offset, SEEK_SET) != 0)
++        return -1;
++    done = is_write ? fwrite(p, 1, len, stream) : fread(p, 1, len, stream);
++    if (is_write && (done != len)) {
++        if (saved >= 0)
++            (void) fseeko(stream, saved, SEEK_SET);
++        return -1;
++    }
++    if (!is_write && (done < len) && ferror(stream)) {
++        if (saved >= 0)
++            (void) fseeko(stream, saved, SEEK_SET);
++        return -1;
++    }
++    if (saved >= 0)
++        (void) fseeko(stream, saved, SEEK_SET);
++    return (int64_t) done;
++#endif
+ #ifdef _WIN32
+     HANDLE h = (HANDLE) _get_osfhandle(_fileno(stream));
+     if (h == INVALID_HANDLE_VALUE)
+@@ -516,6 +536,15 @@ mvhd_pwrite(FILE *stream, const void *buf, size_t len, int64_t offset)
+ int64_t
+ mvhd_fsize(FILE *stream)
+ {
++#ifdef CHIMERA_CORE
++    const off_t saved = ftello(stream);
++    if (fseeko(stream, 0, SEEK_END) != 0)
++        return -1;
++    const off_t end = ftello(stream);
++    if (saved >= 0)
++        (void) fseeko(stream, saved, SEEK_SET);
++    return (int64_t) end;
++#endif
+ #ifdef _WIN32
+     LARGE_INTEGER size;
+     HANDLE        h = (HANDLE) _get_osfhandle(_fileno(stream));

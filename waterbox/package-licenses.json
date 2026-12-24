@@ -1,0 +1,103 @@
+{
+  "package": "pcbox",
+  "effectiveTerms": "GPL-3.0-or-later",
+  "commercialUse": "allowed under the GPL",
+  "note": "PCBox is GPL-2.0-or-later. Its Teledisk (.td0) reader decompresses old images with Michael Dipperstein's LZW routines, which are LGPL-3.0-or-later, so the program as built is under the GPL version 3 or later, as upstream builds are. The other parts carry permissive or LGPL-2.1-or-later terms that the GPL allows. One ROM is in this package: the XTIDE Universal BIOS (GPL-2.0-or-later), built from source, for the XT-IDE hard disk cards. Every other ROM, BIOS or firmware the user supplies, from the ROM set of PCBox. No game is in this package.",
+  "components": [
+    {
+      "name": "chimera-core-pcbox (integration)",
+      "license": "GPL-2.0-or-later",
+      "url": "https://github.com/ToolAssisted-run/chimera-core-pcbox",
+      "commit": "{selfCommit}",
+      "file": "LICENSE"
+    },
+    {
+      "name": "PCBox",
+      "license": "GPL-2.0-or-later",
+      "url": "https://github.com/PCBox/PCBox",
+      "commit": "{submodule:extern/pcbox}",
+      "file": "extern/pcbox/COPYING",
+      "sourceUrl": "https://github.com/PCBox/PCBox/archive/{commit}.tar.gz"
+    },
+    {
+      "name": "XTIDE Universal BIOS (the ROM of the XT-IDE cards)",
+      "license": "GPL-2.0-or-later",
+      "url": "https://www.xtideuniversalbios.org/",
+      "commit": "r638",
+      "file": "waterbox/xtide-bios/COPYING",
+      "sourceUrl": "https://www.xtideuniversalbios.org/svn/xtideuniversalbios/!svn/bc/638/trunk/"
+    },
+    {
+      "name": "XTCE-Blue (Andrew Jenner and Daniel Balsom), in PCBox's cpu/xtce",
+      "license": "MIT",
+      "url": "https://github.com/PCBox/PCBox",
+      "file": "extern/pcbox/src/cpu/xtce/LICENSE"
+    },
+    {
+      "name": "LZW routines (Michael Dipperstein), in PCBox's floppy/lzw",
+      "license": "LGPL-3.0-or-later",
+      "url": "https://github.com/MichaelDipperstein/lzw",
+      "file": "extern/pcbox/src/floppy/lzw/lzwdecode.c"
+    },
+    {
+      "name": "ymfm (Aaron Giles), in PCBox's sound/ymfm",
+      "license": "BSD-3-Clause",
+      "url": "https://github.com/aaronsgiles/ymfm",
+      "file": "extern/pcbox/src/sound/ymfm/ymfm.h"
+    },
+    {
+      "name": "Berkeley SoftFloat 3e with Bochs' extensions, in PCBox's cpu/softfloat3e",
+      "license": "BSD-3-Clause, and the SoftFloat 2 terms for Bochs' extensions",
+      "url": "http://www.jhauser.us/arithmetic/SoftFloat.html",
+      "file": "extern/pcbox/src/cpu/softfloat3e/COPYING.txt"
+    },
+    {
+      "name": "Nuked OPL3 (Nuke.YKT), in PCBox's sound/snd_opl3_nuked.c",
+      "license": "LGPL-2.1-or-later",
+      "url": "https://github.com/nukeykt/Nuked-OPL3",
+      "file": "extern/pcbox/src/sound/snd_opl3_nuked.c"
+    },
+    {
+      "name": "ESFMu (Kagamiin~), in PCBox's sound/esfmu",
+      "license": "LGPL-2.1-or-later",
+      "url": "https://github.com/Kagamiin/ESFMu",
+      "file": "extern/pcbox/src/sound/esfmu/esfm.c"
+    },
+    {
+      "name": "reSID-fp, in PCBox's sound/resid-fp",
+      "license": "GPL-2.0-or-later",
+      "url": "https://github.com/libsidplayfp/resid",
+      "file": "extern/pcbox/src/sound/resid-fp/COPYING"
+    },
+    {
+      "name": "SAASound (Dave Hooper and Simon Owen), in PCBox's sound/saasound",
+      "license": "BSD-3-Clause",
+      "url": "https://github.com/stripwax/SAASound",
+      "file": "extern/pcbox/src/sound/saasound/LICENCE"
+    },
+    {
+      "name": "Musashi (Karl Stenerud), in PCBox's sound/musashi",
+      "license": "MIT",
+      "url": "https://github.com/kstenerud/Musashi",
+      "file": "extern/pcbox/src/sound/musashi/m68k.h"
+    },
+    {
+      "name": "MiniVHD (Sherman Perry), in PCBox's disk/minivhd",
+      "license": "MIT",
+      "url": "https://github.com/shermp/MiniVHD",
+      "file": "extern/pcbox/src/disk/minivhd/LICENSE"
+    },
+    {
+      "name": "ayumi (Peter Sovietov), in PCBox's sound/ayumi",
+      "license": "MIT",
+      "url": "https://github.com/true-grue/ayumi",
+      "file": "extern/pcbox/src/sound/ayumi/LICENSE"
+    },
+    {
+      "name": "cJSON (Dave Gamble and contributors), in PCBox's utils",
+      "license": "MIT",
+      "url": "https://github.com/DaveGamble/cJSON",
+      "file": "extern/pcbox/src/utils/cJSON.c"
+    }
+  ]
+}

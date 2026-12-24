@@ -1,0 +1,112 @@
+diff --git a/src/disk/hdc_ide.c b/src/disk/hdc_ide.c
+--- a/src/disk/hdc_ide.c
++++ b/src/disk/hdc_ide.c
+@@ -449,6 +449,13 @@ ide_async_read_init(ide_t *ide)
+ {
+     ide_async_read_t *state;
+ 
++#ifdef CHIMERA_CORE
++    /* A Chimera core has one thread: leaving the async reader uninitialized
++     * keeps every IDE sector read synchronous and deterministic. */
++    (void) ide;
++    (void) ide_async_read_worker;
++    return;
++#endif
+     if ((ide == NULL) || ide->cf || (ide->channel < 0) || (ide->channel >= IDE_NUM))
+         return;
+ 
+diff --git a/src/sound/snd_worker.c b/src/sound/snd_worker.c
+--- a/src/sound/snd_worker.c
++++ b/src/sound/snd_worker.c
+@@ -177,6 +177,15 @@ snd_worker_push(snd_worker_t *w, const uint8_t type, const int pos, const uint32
+ void
+ snd_worker_write(snd_worker_t *w, const int pos, const uint32_t addr, const uint8_t val)
+ {
++#ifdef CHIMERA_CORE
++    if (pos > w->wpos) {
++        w->render(w->priv, w->wpos, pos);
++        w->wpos = pos;
++    }
++    w->apply(w->priv, addr, val);
++    (void) snd_worker_push;
++    return;
++#endif
+     snd_worker_push(w, SND_CMD_WRITE, pos, addr, val, 0, 0);
+ }
+ 
+@@ -184,6 +193,14 @@ snd_worker_write(snd_worker_t *w, const int pos, const uint32_t addr, const uint
+ void
+ snd_worker_write_data(snd_worker_t *w, const int pos, const uint32_t addr, const void *data, const uint32_t len)
+ {
++#ifdef CHIMERA_CORE
++    if (pos > w->wpos) {
++        w->render(w->priv, w->wpos, pos);
++        w->wpos = pos;
++    }
++    w->apply_data(w->priv, addr, data, len);
++    return;
++#endif
+     const uint32_t need = (len + 3) & ~3u;
+ 
+     /* Only for workers from snd_worker_create_data(), and at most half the
+@@ -207,19 +224,37 @@ snd_worker_write_data(snd_worker_t *w, const int pos, const uint32_t addr, const
+ void
+ snd_worker_advance(snd_worker_t *w, const int pos)
+ {
++#ifdef CHIMERA_CORE
++    if (pos > w->wpos) {
++        w->render(w->priv, w->wpos, pos);
++        w->wpos = pos;
++    }
++    return;
++#endif
+     snd_worker_push(w, SND_CMD_RENDER, pos, 0, 0, 0, 1);
+ }
+ 
+ void
+ snd_worker_sync(snd_worker_t *w, const int pos)
+ {
++#ifdef CHIMERA_CORE
++    if (pos > w->wpos) {
++        w->render(w->priv, w->wpos, pos);
++        w->wpos = pos;
++    }
++    return;
++#endif
+     snd_worker_push(w, SND_CMD_RENDER, pos, 0, 0, 0, 1);
+     snd_worker_wait(w, w->queued);
+ }
+ 
+ void
+ snd_worker_reset(snd_worker_t *w)
+ {
++#ifdef CHIMERA_CORE
++    w->wpos = 0;
++    return;
++#endif
+     snd_worker_push(w, SND_CMD_RESET, 0, 0, 0, 0, 1);
+ }
+ 
+@@ -232,6 +266,11 @@ snd_worker_create_data(void *priv, snd_worker_render_t render, snd_worker_apply_
+     w->render     = render;
+     w->apply      = apply;
+     w->apply_data = apply_data;
++#ifdef CHIMERA_CORE
++    (void) data_size;
++    (void) snd_worker_thread;
++    return w;
++#endif
+     if (apply_data != NULL) {
+         w->data      = (uint8_t *) malloc(data_size);
+         w->data_size = data_size;
+@@ -255,6 +294,10 @@ snd_worker_close(snd_worker_t *w)
+     if (w == NULL)
+         return;
+ 
++#ifdef CHIMERA_CORE
++    free(w);
++    return;
++#endif
+     snd_worker_push(w, SND_CMD_QUIT, 0, 0, 0, 0, 1);
+     thread_wait(w->thread);
+     thread_destroy_event(w->work_ev);

@@ -1,0 +1,100 @@
+diff --git a/src/sound/sound.c b/src/sound/sound.c
+--- a/src/sound/sound.c
++++ b/src/sound/sound.c
+@@ -411,7 +411,14 @@ sound_cd_clean_buffers(void)
+ }
+ 
+ static void
++#ifdef CHIMERA_CORE
++/* A Chimera core has one thread: the block of CD audio the thread would
++ * make when cd_poll wakes it, cd_poll makes itself, in place, at the same
++ * moment of machine time. */
++sound_cd_fill(void)
++#else
+ sound_cd_thread(UNUSED(void *param))
++#endif
+ {
+     int16_t  temp_buffer[2];
+     int      channel_select[2];
+@@ -421,11 +428,15 @@ sound_cd_thread(UNUSED(void *param))
+     double   audio_vol_rl;
+     double   cd_buffer_temp[2] = { 0.0, 0.0 };
+ 
++#ifdef CHIMERA_CORE
++    {
++#else
+     thread_set_event(sound_cd_start_event);
+ 
+     while (cdaudioon) {
+         thread_wait_event(sound_cd_event, -1);
+         thread_reset_event(sound_cd_event);
++#endif
+ 
+         if (!cdaudioon)
+             return;
+@@ -554,6 +565,9 @@ sound_init(void)
+             available_cdrom_drives++;
+     }
+ 
++#ifdef CHIMERA_CORE
++    cdaudioon = available_cdrom_drives ? 1 : 0;
++#else
+     if (available_cdrom_drives) {
+         cdaudioon = 1;
+ 
+@@ -568,6 +582,7 @@ sound_init(void)
+         sound_log("Done!\n");
+     } else
+         cdaudioon = 0;
++#endif
+ 
+     cd_thread_enable = available_cdrom_drives ? 1 : 0;
+ }
+@@ -1153,7 +1168,11 @@ cd_poll(UNUSED(void *priv))
+ {
+     timer_advance_u64(&cd_poll_timer, cd_poll_latch * CD_BUFLEN);
+ 
++#ifdef CHIMERA_CORE
++    sound_cd_fill();
++#else
+     thread_set_event(sound_cd_event);
++#endif
+ }
+ 
+ void
+@@ -1410,6 +1429,9 @@ sound_card_reset(void)
+ void
+ sound_cd_thread_end(void)
+ {
++#ifdef CHIMERA_CORE
++    cdaudioon = 0;
++#else
+     if (cdaudioon) {
+         cdaudioon = 0;
+ 
+@@ -1430,6 +1452,7 @@ sound_cd_thread_end(void)
+             sound_cd_event = NULL;
+         }
+     }
++#endif
+ }
+ 
+ void
+@@ -1447,6 +1470,9 @@ sound_cd_thread_reset(void)
+             available_cdrom_drives++;
+     }
+ 
++#ifdef CHIMERA_CORE
++    cdaudioon = available_cdrom_drives ? 1 : 0;
++#else
+     if (available_cdrom_drives && !cd_thread_enable) {
+         cdaudioon = 1;
+ 
+@@ -1459,6 +1485,7 @@ sound_cd_thread_reset(void)
+         thread_reset_event(sound_cd_start_event);
+     } else if (!available_cdrom_drives && cd_thread_enable)
+         sound_cd_thread_end();
++#endif
+ 
+     cd_thread_enable = available_cdrom_drives ? 1 : 0;
+ 

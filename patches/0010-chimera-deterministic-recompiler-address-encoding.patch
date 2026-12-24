@@ -1,0 +1,31 @@
+diff --git a/src/codegen/codegen_backend_x86-64_ops.c b/src/codegen/codegen_backend_x86-64_ops.c
+--- a/src/codegen/codegen_backend_x86-64_ops.c
++++ b/src/codegen/codegen_backend_x86-64_ops.c
+@@ -69,7 +69,14 @@ call(codeblock_t *block, uintptr_t func)
+     codegen_alloc_bytes(block, 5);
+     diff = (intptr_t) (func - (uintptr_t) &block_write_data[block_pos + 5]);
+ 
++#ifdef CHIMERA_CORE
++    /* Always emit the address-independent indirect call so native and sandbox
++     * emit identical code lengths regardless of where the code buffer sits. */
++    (void) diff;
++    if (0) {
++#else
+     if (diff >= -0x80000000LL && diff < 0x7fffffffLL) {
++#endif
+         codegen_addbyte(block, 0xE8); /*CALL*/
+         codegen_addlong(block, (uint32_t) diff);
+     } else {
+@@ -88,7 +94,12 @@ jmp(codeblock_t *block, uintptr_t func)
+     codegen_alloc_bytes(block, 5);
+     diff = (intptr_t) (func - (uintptr_t) &block_write_data[block_pos + 5]);
+ 
++#ifdef CHIMERA_CORE
++    (void) diff;
++    if (0) {
++#else
+     if (diff >= -0x80000000LL && diff < 0x7fffffffLL) {
++#endif
+         codegen_addbyte(block, 0xe9); /*JMP*/
+         codegen_addlong(block, (uint32_t) diff);
+     } else {
