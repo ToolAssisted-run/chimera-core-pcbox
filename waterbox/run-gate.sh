@@ -493,6 +493,46 @@ else
 	else
 		report FAIL "CD-ROM: sandbox == native, and states" "see build/gate/cd-*"
 	fi
+
+	# Hard disk and CD-ROM speed settings (Chimera issue #881): speedtest.img
+	# issues 64 full-stroke IDE WIN_VERIFY commands (as Windows XP full format
+	# does) and 8 x 64-sector ATAPI READ(10) commands (1 MiB) and records
+	# elapsed BIOS ticks (~54.9 ms each). Default hardDiskSpeed=ramdisk +
+	# cdromSpeed=turbo must finish far faster than 1997_5400rpm + 8x, and
+	# sandbox == native must hold bit-for-bit for both.
+	spd="$work/speedtest"; mkdir -p "$spd"
+	spdbase="$xi_base --set sound=none --file floppy_a=$work/probe/speedtest.img --file hdd=$work/hdd10.img --file cdrom=$work/cd/probe-cd.iso --frames 3600"
+	native_run $spdbase --set cdromSpeed=turbo --dump-ram "$spd/fast-nat.ram" --digests "$spd/fast-nat.dig" > /dev/null
+	"$rw" "$wbx" "$cfg" $spdbase --set cdromSpeed=turbo --dump-ram "$spd/fast-wbx.ram" --digests "$spd/fast-wbx.dig" > /dev/null 2> "$spd/fast-wbx.err"
+	native_run $spdbase --set hardDiskSpeed=1997_5400rpm --set cdromSpeed=8 --dump-ram "$spd/slow-nat.ram" --digests "$spd/slow-nat.dig" > /dev/null
+	"$rw" "$wbx" "$cfg" $spdbase --set hardDiskSpeed=1997_5400rpm --set cdromSpeed=8 --dump-ram "$spd/slow-wbx.ram" --digests "$spd/slow-wbx.dig" > /dev/null 2> "$spd/slow-wbx.err"
+	spdres=$(python3 - "$spd" <<'PY'
+import os, struct, sys
+d = sys.argv[1]
+def read(tag):
+    r = open(os.path.join(d, tag + ".ram"), "rb").read()
+    if r[0x7e00:0x7e04] != b"SPD1":
+        return None
+    return struct.unpack_from("<HHHHB", r, 0x7e04)
+f = read("fast-wbx")
+s = read("slow-wbx")
+if not f or not s:
+    print("FAIL bad-magic")
+    sys.exit(0)
+fh_ok, fh_t, fc_ok, fc_t, f_done = f
+sh_ok, sh_t, sc_ok, sc_t, s_done = s
+ok = (f_done == 1 and s_done == 1 and fh_ok == 64 and sh_ok == 64 and fc_ok == 8 and sc_ok == 8
+      and fh_t <= 2 and sh_t >= 15 and fc_t + 10 <= sc_t)
+print(f"{'OK' if ok else 'FAIL'} hdd_ticks={fh_t}_vs_{sh_t} cd_ticks={fc_t}_vs_{sc_t} ok={fh_ok}/{sh_ok},{fc_ok}/{sc_ok}")
+PY
+)
+	if echo "$spdres" | grep -q '^OK ' \
+	   && cmp -s "$spd/fast-nat.dig" "$spd/fast-wbx.dig" && cmp -s "$spd/fast-nat.ram" "$spd/fast-wbx.ram" \
+	   && cmp -s "$spd/slow-nat.dig" "$spd/slow-wbx.dig" && cmp -s "$spd/slow-nat.ram" "$spd/slow-wbx.ram"; then
+		report PASS "disks: hardDiskSpeed and cdromSpeed timing" "default ramdisk + turbo vs 1997_5400rpm + 8x ($spdres); sandbox == native for both"
+	else
+		report FAIL "disks: hardDiskSpeed and cdromSpeed timing" "$spdres; see build/gate/speedtest"
+	fi
 fi
 
 # ------------------------------------------------ 6a2. CD Swap

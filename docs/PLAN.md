@@ -42,8 +42,32 @@ NVIDIA 3D cards, and PCI sound cards requested in Chimera issue #870:
   Windows XP installation on a 4 GB disk, Chimera issue #878). Written 4 KiB
   disk overlay blocks in `waterbox/chimera-overlay.c` are carved from 1 MiB
   slabs so musl maps them directly instead of driving `__expand_heap`'s
-  exponential `mmap` step up to 512 MiB chunks. Auto `memoryKB=0` defaults to
-  256 MB on boards whose motherboard maximum exceeds 256 MB.
+  exponential `mmap` step up to 512 MiB chunks, and writes that already match
+  the read-only seed (such as zero-filling an empty image) do not allocate
+  blocks; reads copy directly from written blocks or read only the requested
+  range from the seed, with unbuffered `fopencookie` streams (`_IONBF`).
+  Auto `memoryKB=0` defaults to 256 MB on boards whose motherboard maximum
+  exceeds 256 MB.
+- Storage speed and guest code model (owner-decided, 2026-12-25, Chimera
+  issue #881):
+  - `hardDiskSpeed` selects PCBox's emulated hard disk speed preset and
+    defaults to `ramdisk` (matching standalone PCBox's default, skipping
+    mechanical seek and rotation delays so a 4 GB Windows XP full format
+    no longer stretches to ~10+ emulated minutes as under `1997_5400rpm`).
+    Dated RPM presets from `1989_3500rpm` through `2004_10000rpm` remain
+    selectable for period-accurate timing.
+  - `cdromSpeed` selects the ATAPI CD-ROM read speed from `1x` to `72x`
+    (default `8x`, matching standalone PCBox) or `turbo` (speed 73 / DVD 17 /
+    HD 3, skipping seek and disc-rate limits).
+  - On `x86_64`, `core.wbx` builds with `-O3 -mcmodel=small -fPIE` (linked
+    `-static -no-pie` at `0x36f00000000` with zero ELF relocations; the
+    binary fits well inside 2 GiB, and `patches/0010` stays intact for
+    bit-for-bit `sandbox == native` determinism). On an Intel i5-6500T host
+    running synthetic Pentium III 450 MHz (`686bx`, dynarec on, 60 fps)
+    protected-mode workloads, steady host FPS rose from `8.36` to `10.94 fps`
+    (+30.9%) on `pm_unpack`, `3.13` to `3.83 fps` (+22.4%) on `pm_repmovsd`,
+    and `27.32` to `29.45 fps` (+7.8%) on `alu`. On `aarch64`, the guest
+    keeps miniBox's standard flags.
 
 ## Upstream patch series (`patches/`)
 
@@ -105,7 +129,11 @@ Tested locally on Linux x86_64 (see `waterbox/run-gate.sh` output):
   checks across all 26 language tables.
 - Free Xi 8088 PC (Sergey Kiselev's 8088 BIOS + probe floppy + XTIDE
   Universal BIOS r638 + 10 MB hard disk): keyboard, COM1 serial mouse,
-  gameport joystick, lag frames, floppy/HDD write overlays, AdLib FM audio,
+  gameport joystick, lag frames, floppy/HDD write overlays (including 575 MiB
+  slab stress test and zero-write non-allocation check), `hardDiskSpeed` and
+  `cdromSpeed` timing (`ramdisk` + `turbo` vs `1997_5400rpm` + `8x`: 0 vs 24
+  BIOS ticks for 64 full-stroke IDE verifies and 190 vs 205 ticks for 1 MiB
+  ATAPI reads, `sandbox == native` for both), AdLib FM audio,
   virtual time, 3200-frame `sandbox == native`, save/load before every
   frame, stale-state negative control, cross-process savestate resume,
   3600-frame CD-ROM data + 5-second CD audio track (peak 7998 across 500

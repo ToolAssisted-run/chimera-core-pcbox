@@ -306,6 +306,7 @@ static int compose_cfg(void)
 {
 	char machineName[64], bios[64], cpu[64], fpu[32], video[64], sound[64];
 	char fddA[32], fddB[32], mouseName[32], joystickName[64], hdc[64];
+	char hddSpeed[32], cdromSpeed[32];
 	char videoMemStr[32], rendererStr[32];
 	char slotA[256], slotB[256], slotHdd[256], slotCd[256], choices[1024];
 	long mem;
@@ -330,6 +331,8 @@ static int compose_cfg(void)
 	setting_id("mouse", "none", mouseName, sizeof mouseName);
 	setting_id("joystick", "none", joystickName, sizeof joystickName);
 	setting_id("hardDiskController", "none", hdc, sizeof hdc);
+	setting_id("hardDiskSpeed", "ramdisk", hddSpeed, sizeof hddSpeed);
+	setting_id("cdromSpeed", "8", cdromSpeed, sizeof cdromSpeed);
 
 	g_cfgLen = 0;
 	cfg_add("[General]\n");
@@ -480,8 +483,9 @@ static int compose_cfg(void)
 			return 0;
 		}
 		hdd_geometry(size, &spt, &hpc, &cyl);
-		cfg_add("\n[Hard disks]\nhdd_01_parameters = %u, %u, %u, 0, ide\nhdd_01_fn = %s\nhdd_01_ide_channel = 0:0\n",
-		        spt, hpc, cyl, slotHdd);
+		cfg_add("\n[Hard disks]\nhdd_01_parameters = %u, %u, %u, 0, ide\nhdd_01_fn = %s\nhdd_01_ide_channel = 0:0\n"
+		        "hdd_01_speed = %s\n",
+		        spt, hpc, cyl, slotHdd, hddSpeed[0] ? hddSpeed : "ramdisk");
 	}
 
 	cfg_add("\n[Floppy and CD-ROM drives]\n");
@@ -497,13 +501,24 @@ static int compose_cfg(void)
 	       g_cdName[g_cdCount][0])
 		g_cdCount++;
 	if (g_cdCount) {
+		int cdSpeed = 8, dvdSpeed = 2, hdSpeed = 1;
 		snprintf(slotCd, sizeof slotCd, "%s", g_cdName[0]);
 		if (!strcmp(hdc, "none")) {
 			snprintf(g_loadError, sizeof g_loadError, "error.cdrom_needs_controller" TEXT_ARG "%s", slotCd);
 			return 0;
 		}
-		cfg_add("cdrom_01_parameters = 1, atapi\ncdrom_01_ide_channel = 0:1\ncdrom_01_speed = 8\n"
-		        "cdrom_01_image_path = %s\n", slotCd);
+		if (!strcmp(cdromSpeed, "turbo")) {
+			cdSpeed = 73;
+			dvdSpeed = 17;
+			hdSpeed = 3;
+		} else {
+			long v = strtol(cdromSpeed, NULL, 10);
+			if (v >= 1 && v <= 72)
+				cdSpeed = (int)v;
+		}
+		cfg_add("cdrom_01_parameters = 1, atapi\ncdrom_01_ide_channel = 0:1\ncdrom_01_speed = %d\n"
+		        "cdrom_01_dvd_speed = %d\ncdrom_01_hd_speed = %d\ncdrom_01_image_path = %s\n",
+		        cdSpeed, dvdSpeed, hdSpeed, slotCd);
 	}
 	if (wbx_slot_first("floppy_a", slotA, sizeof slotA) && slotA[0])
 		cfg_add("fdd_01_fn = %s\n", slotA);

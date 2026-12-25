@@ -78,21 +78,40 @@ static int grow(overlay_t *o, int64_t blocks)
 	return 1;
 }
 
-/* a block's bytes as they stand: written ones from memory, the rest from
- * the file (zeros past its end) */
-static void read_block(overlay_t *o, int64_t i, uint8_t *out)
+/* Read `n` bytes from the read-only seed starting at byte offset `off`,
+ * zero-filling anything at or past `base_size`. */
+static void read_seed_range(overlay_t *o, int64_t off, uint8_t *out, size_t n)
 {
-	if (i < o->nblocks && o->blocks[i]) {
-		memcpy(out, o->blocks[i], BLOCK);
-		return;
+	size_t from_base = 0;
+	if (o->base && off < o->base_size) {
+		int64_t avail = o->base_size - off;
+		from_base = (int64_t)n < avail ? n : (size_t)avail;
+		if (fseeko(o->base, off, SEEK_SET) == 0) {
+			size_t got = fread(out, 1, from_base, o->base);
+			if (got < from_base)
+				memset(out + got, 0, from_base - got);
+		} else {
+			memset(out, 0, from_base);
+		}
 	}
-	memset(out, 0, BLOCK);
-	int64_t off = i * BLOCK;
-	if (off < o->base_size && o->base) {
-		int64_t n = o->base_size - off < BLOCK ? o->base_size - off : BLOCK;
-		if (fseeko(o->base, off, SEEK_SET) == 0)
-			(void)!fread(out, 1, (size_t)n, o->base);
+	if (from_base < n)
+		memset(out + from_base, 0, n - from_base);
+}
+
+static int is_all_zero(const void *p, size_t n)
+{
+	const uint8_t *b = p;
+	size_t i = 0;
+	for (; i + 8 <= n; i += 8) {
+		uint64_t v;
+		memcpy(&v, b + i, 8);
+		if (v != 0)
+			return 0;
 	}
+	for (; i < n; i++)
+		if (b[i] != 0)
+			return 0;
+	return 1;
 }
 
 static ssize_t s_read(void *c, char *buf, size_t size)
@@ -100,7 +119,6 @@ static ssize_t s_read(void *c, char *buf, size_t size)
 	stream_t *s = c;
 	overlay_t *o = s->o;
 	size_t done = 0;
-	uint8_t blk[BLOCK];
 	while (done < size && s->pos < o->size) {
 		int64_t i = s->pos / BLOCK, at = s->pos % BLOCK;
 		int64_t n = BLOCK - at;
@@ -108,8 +126,10 @@ static ssize_t s_read(void *c, char *buf, size_t size)
 			n = (int64_t)(size - done);
 		if (o->size - s->pos < n)
 			n = o->size - s->pos;
-		read_block(o, i, blk);
-		memcpy(buf + done, blk + at, (size_t)n);
+		if (i < o->nblocks && o->blocks[i])
+			memcpy(buf + done, o->blocks[i] + at, (size_t)n);
+		else
+			read_seed_range(o, s->pos, (uint8_t *)(buf + done), (size_t)n);
 		done += (size_t)n;
 		s->pos += n;
 	}
@@ -121,26 +141,59 @@ static ssize_t s_write(void *c, const char *buf, size_t size)
 	stream_t *s = c;
 	overlay_t *o = s->o;
 	size_t done = 0;
+	uint8_t seed[BLOCK];
 	while (done < size) {
 		int64_t i = s->pos / BLOCK, at = s->pos % BLOCK;
 		int64_t n = BLOCK - at;
 		if ((int64_t)(size - done) < n)
 			n = (int64_t)(size - done);
-		if (!grow(o, i + 1)) {
-			errno = ENOSPC;
-			return done ? (ssize_t)done : -1;
-		}
-		if (!o->blocks[i]) {
+		const char *src = buf + done;
+		if (i < o->nblocks && o->blocks[i]) {
+			memcpy(o->blocks[i] + at, src, (size_t)n);
+		} else {
+			/* Do not allocate a block when writing bytes that already
+			 * match the read-only seed (e.g. zero-filling an empty image). */
+			int64_t blk_off = i * BLOCK;
+			int past_base = (blk_off >= o->base_size);
+			if (past_base) {
+				if (is_all_zero(src, (size_t)n)) {
+					done += (size_t)n;
+					s->pos += n;
+					if (s->pos > o->size)
+						o->size = s->pos;
+					continue;
+				}
+			} else {
+				read_seed_range(o, blk_off, seed, BLOCK);
+				if (memcmp(seed + at, src, (size_t)n) == 0) {
+					done += (size_t)n;
+					s->pos += n;
+					if (s->pos > o->size)
+						o->size = s->pos;
+					continue;
+				}
+			}
+			if (!grow(o, i + 1)) {
+				errno = ENOSPC;
+				return done ? (ssize_t)done : -1;
+			}
 			uint8_t *b = alloc_block(o);
 			if (!b) {
 				errno = ENOSPC;
 				return done ? (ssize_t)done : -1;
 			}
-			read_block(o, i, b);
+			if (at == 0 && n == BLOCK) {
+				memcpy(b, src, BLOCK);
+			} else if (past_base) {
+				memset(b, 0, BLOCK);
+				memcpy(b + at, src, (size_t)n);
+			} else {
+				memcpy(b, seed, BLOCK);
+				memcpy(b + at, src, (size_t)n);
+			}
 			o->blocks[i] = b;
 			o->written++;
 		}
-		memcpy(o->blocks[i] + at, buf + done, (size_t)n);
 		done += (size_t)n;
 		s->pos += n;
 		if (s->pos > o->size)
@@ -198,6 +251,8 @@ FILE *chimera_overlay_open(const char *name)
 	FILE *f = fopencookie(s, "r+", io);
 	if (!f)
 		free(s);
+	else
+		setvbuf(f, NULL, _IONBF, 0);
 	return f;
 }
 
@@ -228,6 +283,28 @@ ECL_EXPORT int DebugOverlayStress(uint32_t mib)
 		return 1;
 	}
 	uint8_t buf[BLOCK];
+	/* Verify seed-matching zero writes do not allocate overlay blocks. */
+	memset(buf, 0, sizeof buf);
+	int idx = -1;
+	for (int k = 0; k < g_count; k++)
+		if (!strcmp(g_overlays[k].name, "overlay_stress.img"))
+			idx = k;
+	if (idx < 0) {
+		fclose(f);
+		return 7;
+	}
+	for (int64_t z = 0; z < 4; z++) {
+		if (fseeko(f, z * BLOCK, SEEK_SET) != 0 || fwrite(buf, 1, BLOCK, f) != BLOCK) {
+			fclose(f);
+			return 8;
+		}
+	}
+	if (chimera_overlay_blocks(idx) != 0) {
+		fprintf(stderr, "overlay-stress: zero writes allocated %lld blocks\n",
+		        (long long)chimera_overlay_blocks(idx));
+		fclose(f);
+		return 9;
+	}
 	const int64_t total_blocks = (int64_t)mib * 256;
 	for (int64_t i = 0; i < total_blocks; i++) {
 		const uint8_t tag = (uint8_t)((i * 131 + 17) & 0xff);

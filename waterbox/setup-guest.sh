@@ -36,12 +36,15 @@ gccver="$(gcc -dumpfullversion)"
 
 
 # The guest is built for the CPU this runs on (a package is built natively,
-# never cross-built). The CPU flags are miniBox's own for that CPU (its
-# meson.build, waterbox_cpu_flags); x86_64 keeps the flags it always had.
+# never cross-built). On x86_64 we compile with -mcmodel=small -fPIE and link
+# -static -no-pie at 0x36f00000000 (the entire core fits well within 2 GiB,
+# so RIP-relative addressing resolves with zero ELF relocations and avoids
+# -mcmodel=large's 64-bit indirect call overhead). On aarch64 we keep
+# miniBox's standard flags.
 arch="$(uname -m)"
 case "$arch" in
-	x86_64) cpu_flags="'-mcmodel=large', '-fcf-protection=none'" ;;
-	aarch64) cpu_flags="'-mbranch-protection=none', '-mno-outline-atomics', '-ffp-contract=off', '-fsigned-char', '-ffixed-x18'" ;;
+	x86_64) cpu_flags="'-mcmodel=small', '-fPIE', '-fcf-protection=none'" ;;
+	aarch64) cpu_flags="'-mbranch-protection=none', '-mno-outline-atomics', '-ffp-contract=off', '-fsigned-char', '-ffixed-x18', '-fno-pic', '-fno-pie'" ;;
 	*) echo "miniBox runs x86_64 and aarch64 guests, not $arch" >&2; exit 1 ;;
 esac
 
@@ -71,8 +74,8 @@ minibox_build = '$mbuild'
 guest_sysroot = '$sr'
 
 [built-in options]
-c_args = ['-specs', '$sr/lib/musl-gcc.specs', '-fvisibility=hidden', $cpu_flags, '-mstack-protector-guard=global', '-fno-stack-protector', '-fno-pic', '-fno-pie', '-DCHIMERA_GUEST', '-I$mb/extern/emulibc', '-I$mb/source/guest/include', '-I$mb/extern/jsmn']
-cpp_args = ['-specs', '$sr/lib/musl-gcc.specs', '-fvisibility=hidden', $cpu_flags, '-mstack-protector-guard=global', '-fno-stack-protector', '-fno-pic', '-fno-pie', '-fexceptions', '-DCHIMERA_GUEST', '-I$mb/extern/emulibc', '-I$mb/source/guest/include', '-I$mb/extern/jsmn', '-I$sr/include/c++/$gccver', '-I$sr/include/c++/$gccver/$arch-linux-musl']
+c_args = ['-specs', '$sr/lib/musl-gcc.specs', '-fvisibility=hidden', $cpu_flags, '-mstack-protector-guard=global', '-fno-stack-protector', '-DCHIMERA_GUEST', '-I$mb/extern/emulibc', '-I$mb/source/guest/include', '-I$mb/extern/jsmn']
+cpp_args = ['-specs', '$sr/lib/musl-gcc.specs', '-fvisibility=hidden', $cpu_flags, '-mstack-protector-guard=global', '-fno-stack-protector', '-fexceptions', '-DCHIMERA_GUEST', '-I$mb/extern/emulibc', '-I$mb/source/guest/include', '-I$mb/extern/jsmn', '-I$sr/include/c++/$gccver', '-I$sr/include/c++/$gccver/$arch-linux-musl']
 c_link_args = ['-specs', '$sr/lib/musl-gcc.specs']
 cpp_link_args = ['-specs', '$sr/lib/musl-gcc.specs']
 EOF
@@ -84,6 +87,9 @@ EOF
 # built from it (meson.build, waterbox/xtide-bios).
 [ -n "${XUB_SRC:-}" ] || { echo "say where the XTIDE Universal BIOS r638 is: XUB_SRC=<folder> (waterbox/xtide-bios/xub.ref)" >&2; exit 2; }
 xub="$(cd "$XUB_SRC" && pwd)"
-meson setup "$root/build/meson-guest" "$root" --cross-file "$cross" "-Dminibox_dir=$mb" "-Dxub_src=$xub" "$@" 2>/dev/null \
-	|| meson setup --reconfigure "$root/build/meson-guest" "$root" --cross-file "$cross" "-Dminibox_dir=$mb" "-Dxub_src=$xub" "$@"
+if [ -f "$root/build/meson-guest/build.ninja" ]; then
+	meson setup --reconfigure "$root/build/meson-guest" "$root" --cross-file "$cross" "-Dminibox_dir=$mb" "-Dxub_src=$xub" "$@"
+else
+	meson setup "$root/build/meson-guest" "$root" --cross-file "$cross" "-Dminibox_dir=$mb" "-Dxub_src=$xub" "$@"
+fi
 echo "guest build configured: ninja -C build/meson-guest"

@@ -6,7 +6,7 @@
 # Guest (core.wbx) build, through the cross file waterbox/setup-guest.sh writes:
 #     XUB_SRC=<xub> sh waterbox/setup-guest.sh -m <miniBox> && ninja -C build/meson-guest core.wbx
 project('chimera-core-pcbox', 'c', 'cpp',
-  default_options: ['c_std=gnu11', 'cpp_std=gnu++20', 'optimization=2', 'debug=false',
+  default_options: ['c_std=gnu11', 'cpp_std=gnu++20', 'optimization=3', 'debug=false',
                     'warning_level=0', 'b_ndebug=true'])
 
 up = 'extern/pcbox/src'
@@ -77,8 +77,9 @@ if dynarec
   inc += include_directories(up / 'codegen')
 endif
 
-# position-independent for the native executable; never for the guest,
-# which is linked at a fixed address with the large code model
+# position-independent for the native executable; on x86_64 the guest cross
+# file passes -fPIE -mcmodel=small (linking -static -no-pie at 0x36f00000000
+# with zero relocations, avoiding -mcmodel=large's 64-bit indirect calls).
 emu = static_library('emupcbox', upstream_sources, include_directories: inc,
   pic: not meson.is_cross_build())
 

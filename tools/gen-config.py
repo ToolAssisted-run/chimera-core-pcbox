@@ -222,6 +222,36 @@ JOYSTICKS = ['none', '2axis_2button', '2axis_4button', '4axis_4button', '2button
 # list-machines; the names are src/disk/hdc_xtide.c's.)
 HDC = [('none', 'None'), ('xtide', 'PC/XT XTIDE'), ('xtide_at_1ch', 'PC/AT XTIDE (Primary Only)'),
        ('internal', 'Internal')]
+# Hard disk speed presets from PCBox's src/disk/hdd_table.c. 'ramdisk' skips
+# seek and rotation delays (matching standalone PCBox's default); dated RPM
+# presets emulate period mechanical timing.
+HDD_SPEEDS = [
+    ('ramdisk', 'RAM Disk (max. speed)'),
+    ('1989_3500rpm', '1989 (3500 RPM)'),
+    ('1992_3600rpm', '1992 (3600 RPM)'),
+    ('1993_4000rpm', '1993 (4000 RPM)'),
+    ('1994_4500rpm', '1994 (4500 RPM)'),
+    ('1995_5200rpm', '1995 (5200 RPM)'),
+    ('1996_5400rpm', '1996 (5400 RPM)'),
+    ('1997_5400rpm', '1997 (5400 RPM)'),
+    ('1998_5400rpm', '1998 (5400 RPM)'),
+    ('2000_7200rpm', '2000 (7200 RPM)'),
+    ('2004_10000rpm', '2004 (10000 RPM)'),
+]
+CDROM_SPEEDS = [
+    ('1', '1x'),
+    ('2', '2x'),
+    ('4', '4x'),
+    ('8', '8x'),
+    ('12', '12x'),
+    ('16', '16x'),
+    ('24', '24x'),
+    ('32', '32x'),
+    ('48', '48x'),
+    ('52', '52x'),
+    ('72', '72x'),
+    ('turbo', 'Turbo (max. speed)'),
+]
 # The XT-IDE cards' ROMs, the XTIDE Universal BIOS, are carried by the core
 # (waterbox/xtide-bios): they are not firmware the user brings.
 HDC_FILES = {}
@@ -439,6 +469,13 @@ def main():
     setting('joystick', 'joystick', 'enum', stick_values[0], options=stick_values)
     hdc_values = ['%s - %s' % h for h in HDC]
     setting('hardDiskController', 'harddiskcontroller', 'enum', hdc_values[0], options=hdc_values)
+    active_hdcs = [v for v in hdc_values if not v.startswith('none ')]
+    hdd_speed_values = ['%s - %s' % s for s in HDD_SPEEDS]
+    setting('hardDiskSpeed', 'harddiskspeed', 'enum', hdd_speed_values[0], options=hdd_speed_values,
+            exposedWhen={'setting': 'hardDiskController', 'in': active_hdcs})
+    cdrom_speed_values = ['%s - %s' % s for s in CDROM_SPEEDS]
+    setting('cdromSpeed', 'cdromspeed', 'enum', '8 - 8x', options=cdrom_speed_values,
+            exposedWhen={'setting': 'hardDiskController', 'in': active_hdcs})
     # IBM's cassette BASIC, in ROM on the IBM PC and XT: the PC reads it from
     # files of its own when it is on (86Box's enable_basic)
     setting('cassetteBasic', 'cassettebasic', 'bool', True,
