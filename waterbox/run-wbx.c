@@ -167,6 +167,7 @@ static int read_layout(const char *config, mb_memory_layout_template *l)
 static const char *g_roms;
 static const char *g_vk_selftest;
 static int g_vk_break_sync;
+static int g_overlay_stress_mib;
 #define MAX_FILES 32
 static const char *g_slot[MAX_FILES], *g_path[MAX_FILES];
 static int g_files;
@@ -187,6 +188,10 @@ static int own_option(const char *name, const char *value)
 	}
 	if (!strcmp(name, "--vk-break-sync")) {
 		g_vk_break_sync = atoi(value);
+		return 1;
+	}
+	if (!strcmp(name, "--overlay-stress")) {
+		g_overlay_stress_mib = atoi(value);
 		return 1;
 	}
 	if (!strcmp(name, "--file")) {
@@ -399,6 +404,16 @@ int main(int argc, char **argv)
 		const int rc = run_vk_selftest();
 		if (g_use_gpu)
 			chimera_vk_host_shutdown();
+		fflush(stdout);
+		fflush(stderr);
+		return rc;
+	}
+
+	if (g_overlay_stress_mib > 0) {
+		if (g_files > 0)
+			mount_path("overlay_stress.img", g_path[0]);
+		int (*stress)(uint32_t) = (int (*)(uint32_t))proc("DebugOverlayStress");
+		const int rc = stress((uint32_t)g_overlay_stress_mib);
 		fflush(stdout);
 		fflush(stderr);
 		return rc;

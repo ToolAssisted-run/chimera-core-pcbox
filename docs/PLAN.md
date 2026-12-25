@@ -36,10 +36,14 @@ NVIDIA 3D cards, and PCI sound cards requested in Chimera issue #870:
   (omitted on internal-FPU-only boards), video, sound, mouse, hard disk
   controller, `cassetteBasic`, `recompiler`, and `videoMemoryMB` strictly
   to hardware compatible with the selected board (Chimera issue #875).
-- Memory layout: `[64, 4, 16, 64, 2048]` MiB (`mmap` arena 2 GiB, covering
-  up to 1 GB guest RAM, 262 MB dynarec code pool, up to 64 MB VRAM, and
-  Vulkan mapped staging buffers). Auto `memoryKB=0` defaults to 256 MB on
-  boards whose motherboard maximum exceeds 256 MB.
+- Memory layout: `[64, 4, 16, 64, 8192]` MiB (`mmap` arena 8 GiB, covering
+  up to 1 GB guest RAM, 262 MB dynarec code pool, up to 64 MB VRAM, Vulkan
+  mapped staging buffers, and large writable hard disk overlays such as a
+  Windows XP installation on a 4 GB disk, Chimera issue #878). Written 4 KiB
+  disk overlay blocks in `waterbox/chimera-overlay.c` are carved from 1 MiB
+  slabs so musl maps them directly instead of driving `__expand_heap`'s
+  exponential `mmap` step up to 512 MiB chunks. Auto `memoryKB=0` defaults to
+  256 MB on boards whose motherboard maximum exceeds 256 MB.
 
 ## Upstream patch series (`patches/`)
 

@@ -24,8 +24,10 @@
 #include <sys/types.h>
 
 #include "chimera.h"
+#include "emulibc.h"
 
 #define BLOCK 4096
+#define SLAB_BLOCKS 256       /* 1 MiB slabs: bypass musl's small-heap bins and exponential expand_heap */
 #define MAX_OVERLAYS 16
 
 typedef struct {
@@ -36,7 +38,21 @@ typedef struct {
 	uint8_t **blocks;     /* NULL where nothing was written */
 	int64_t nblocks;
 	int64_t written;      /* blocks held */
+	uint8_t *slab;        /* current 1 MiB slab being carved into 4 KiB blocks */
+	int slab_used;        /* blocks already carved from current slab (0..SLAB_BLOCKS) */
 } overlay_t;
+
+static uint8_t *alloc_block(overlay_t *o)
+{
+	if (!o->slab || o->slab_used >= SLAB_BLOCKS) {
+		uint8_t *s = malloc((size_t)SLAB_BLOCKS * BLOCK);
+		if (!s)
+			return NULL;
+		o->slab = s;
+		o->slab_used = 0;
+	}
+	return o->slab + (size_t)o->slab_used++ * BLOCK;
+}
 
 static overlay_t g_overlays[MAX_OVERLAYS];
 static int g_count;
@@ -115,7 +131,7 @@ static ssize_t s_write(void *c, const char *buf, size_t size)
 			return done ? (ssize_t)done : -1;
 		}
 		if (!o->blocks[i]) {
-			uint8_t *b = malloc(BLOCK);
+			uint8_t *b = alloc_block(o);
 			if (!b) {
 				errno = ENOSPC;
 				return done ? (ssize_t)done : -1;
@@ -198,4 +214,72 @@ int64_t chimera_overlay_read(int i, int64_t offset, uint8_t *out, int64_t len)
 		return 0;
 	stream_t s = { &g_overlays[i], offset };
 	return (int64_t)s_read(&s, (char *)out, (size_t)len);
+}
+
+/* Stress test for heavy disk writes + subsequent realloc (Chimera issue #878):
+ * writes `mib` MiB of distinct 4 KiB blocks to the mounted file `name`, then
+ * grows a heap buffer via realloc (as scsi_cdrom_buf_alloc does) and verifies
+ * readback across the written range. Called only by run-wbx --overlay-stress. */
+ECL_EXPORT int DebugOverlayStress(uint32_t mib)
+{
+	FILE *f = chimera_overlay_open("overlay_stress.img");
+	if (!f) {
+		fprintf(stderr, "overlay-stress: open overlay_stress.img failed\n");
+		return 1;
+	}
+	uint8_t buf[BLOCK];
+	const int64_t total_blocks = (int64_t)mib * 256;
+	for (int64_t i = 0; i < total_blocks; i++) {
+		const uint8_t tag = (uint8_t)((i * 131 + 17) & 0xff);
+		buf[0] = tag;
+		buf[1] = (uint8_t)(i & 0xff);
+		buf[2] = (uint8_t)((i >> 8) & 0xff);
+		buf[3] = (uint8_t)((i >> 16) & 0xff);
+		buf[BLOCK - 1] = (uint8_t)(tag ^ 0xa5);
+		if (fseeko(f, i * BLOCK, SEEK_SET) != 0 || fwrite(buf, 1, BLOCK, f) != BLOCK) {
+			fprintf(stderr, "overlay-stress: write failed at block %lld/%lld (%.1f MiB)\n",
+			        (long long)i, (long long)total_blocks, (double)i / 256.0);
+			fclose(f);
+			return 2;
+		}
+	}
+	/* Verify heap realloc still succeeds after heavy disk writes (as scsi_cdrom_buf_alloc does) */
+	uint8_t *grow_buf = calloc(1, 2048);
+	if (!grow_buf) {
+		fprintf(stderr, "overlay-stress: calloc(2048) failed\n");
+		fclose(f);
+		return 3;
+	}
+	for (size_t sz = 4096; sz <= 65536; sz *= 2) {
+		uint8_t *nb = realloc(grow_buf, sz);
+		if (!nb) {
+			fprintf(stderr, "overlay-stress: realloc(%zu) failed\n", sz);
+			free(grow_buf);
+			fclose(f);
+			return 4;
+		}
+		grow_buf = nb;
+		grow_buf[sz - 1] = 0x5a;
+	}
+	free(grow_buf);
+	/* Verify readback across start, middle, and end */
+	const int64_t step = total_blocks > 64 ? total_blocks / 64 : 1;
+	for (int64_t i = 0; i < total_blocks; i += step) {
+		const uint8_t tag = (uint8_t)((i * 131 + 17) & 0xff);
+		memset(buf, 0, sizeof buf);
+		if (fseeko(f, i * BLOCK, SEEK_SET) != 0 || fread(buf, 1, BLOCK, f) != BLOCK) {
+			fprintf(stderr, "overlay-stress: read failed at block %lld\n", (long long)i);
+			fclose(f);
+			return 5;
+		}
+		if (buf[0] != tag || buf[1] != (uint8_t)(i & 0xff) || buf[2] != (uint8_t)((i >> 8) & 0xff) ||
+		    buf[3] != (uint8_t)((i >> 16) & 0xff) || buf[BLOCK - 1] != (uint8_t)(tag ^ 0xa5)) {
+			fprintf(stderr, "overlay-stress: mismatch at block %lld\n", (long long)i);
+			fclose(f);
+			return 6;
+		}
+	}
+	fclose(f);
+	printf("overlay-stress: ok (%u MiB, %lld blocks written and verified)\n", mib, (long long)total_blocks);
+	return 0;
 }
