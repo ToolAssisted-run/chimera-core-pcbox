@@ -69,6 +69,14 @@ NVIDIA 3D cards, and PCI sound cards requested in Chimera issue #870:
     and `27.32` to `29.45 fps` (+7.8%) on `alu`. On `aarch64`, the guest
     keeps miniBox's standard flags.
 
+- XTIDE Universal BIOS r638 source (user-decided, 2026-12-25): the pinned
+  GPL-2.0-or-later assembly source tree (`extern/xub-r638/`, 174 source files,
+  tree SHA-256 `d23d621f...`) is vendored in this repository and still built
+  from source with `nasm` (never committed as a binary), because recursive
+  `wget` from `xtideuniversalbios.org` triggered IP firewall drops that hung
+  CI jobs for 2+ hours. `XUB_SRC` / `-Dxub_src` now defaults to
+  `extern/xub-r638`.
+
 ## Upstream patch series (`patches/`)
 
 Every upstream change is guarded by `#ifdef CHIMERA_CORE` (or

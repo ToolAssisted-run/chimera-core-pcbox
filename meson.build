@@ -120,7 +120,7 @@ nv4vk = static_library('nv4vk',
 # pins and written as C arrays, the image's SHA-1 checked (embed.py).
 xub = get_option('xub_src')
 if xub == ''
-  error('pass -Dxub_src=<XTIDE Universal BIOS revision 638> (waterbox/xtide-bios/xub.ref says how to fetch it)')
+  xub = meson.project_source_root() / 'extern/xub-r638'
 endif
 xtide_roms = custom_target('xtide-roms',
   output: 'chimera-xtide-roms.c',
